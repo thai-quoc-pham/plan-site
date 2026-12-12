@@ -2,17 +2,21 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const root=path.join(__dirname,'..');
-function boot(saved,extra={}){
-  const els={},handlers={};
+function boot(saved,extra={},opts={}){
+  const els={},handlers={},winHandlers={},writes=[];
   const mk=()=>({innerHTML:'',textContent:'',inert:false,dataset:{},style:{},classList:{add(){},remove(){},toggle(){}},addEventListener(){},append(){},remove(){},setAttribute(){},focus(){},closest(){return null},matches(){return false},querySelector(){return null},querySelectorAll(){return[]}});
   const store={...(saved?{'wedding-planner-local-v1':JSON.stringify(saved)}:{}),...extra};
-  const ls={getItem:k=>store[k]??null,setItem:(k,v)=>{store[k]=v},removeItem:k=>{delete store[k]}};
-  const win={SHEET_CONFIG:{webAppUrl:''},localStorage:ls,addEventListener(){},location:{hash:'',pathname:'/',search:''},history:{replaceState(){}},confirm:()=>true,prompt:()=>null,scrollTo(){}};
+  const ls={getItem:k=>store[k]??null,setItem:(k,v)=>{writes.push(k);store[k]=v},removeItem:k=>{delete store[k]}};
+  const win={SHEET_CONFIG:{webAppUrl:''},localStorage:ls,addEventListener:(t,f)=>{(winHandlers[t]??=[]).push(f)},location:{hash:'',pathname:'/',search:''},history:{replaceState(){}},confirm:()=>true,prompt:()=>null,scrollTo(){}};
   const doc={querySelector:s=>els[s]??=mk(),querySelectorAll:()=>[],addEventListener:(t,f)=>{(handlers[t]??=[]).push(f)},createElement:()=>mk(),head:mk(),body:mk(),documentElement:mk()};
-  Object.assign(win,{window:win,document:doc,localStorage:ls,location:win.location,history:win.history,console,Intl,Date,JSON,Math,crypto:require('node:crypto').webcrypto,setTimeout:()=>0,clearTimeout(){},Object,Array,String,Number,Map,Set,Error,Promise,URL,Blob:class{},CSS:{escape:s=>s},FormData:class{},TextEncoder,TextDecoder,navigator:{},requestAnimationFrame:f=>f()});
+  Object.assign(win,{window:win,document:doc,localStorage:ls,location:win.location,history:win.history,console,Intl,Date,JSON,Math,crypto:require('node:crypto').webcrypto,setTimeout:()=>0,clearTimeout(){},Object,Array,String,Number,Map,Set,Error,Promise,URL,Blob:class{},CSS:{escape:s=>s},FormData:class{},TextEncoder,TextDecoder,navigator:opts.navigator||{},...(opts.fetch?{fetch:opts.fetch}:{}),requestAnimationFrame:f=>f()});
   vm.createContext(win);
-  for(const f of ['sheet-config.js','sheet-schema.js','sheet-sync.js','stats.js','charts.js','xlsx.js','app.js'])vm.runInContext(fs.readFileSync(path.join(root,f),'utf8'),win,{filename:f});
-  return {html:()=>els['#app'].innerHTML,modal:()=>els['#modal-root'].innerHTML,store,
+  for(const f of ['sheet-config.js','sheet-schema.js','sheet-sync.js','stats.js','charts.js','xlsx.js','backups.js','app.js']){
+    if(f==='sheet-schema.js'&&opts.webAppUrl!==undefined)win.SHEET_CONFIG.webAppUrl=opts.webAppUrl;
+    vm.runInContext(fs.readFileSync(path.join(root,f),'utf8'),win,{filename:f});
+  }
+  return {html:()=>els['#app'].innerHTML,modal:()=>els['#modal-root'].innerHTML,toast:()=>els['#toast-root'].innerHTML,store,writes,win,
+    fire:(type,ev={})=>{for(const h of winHandlers[type]||[])h(ev)},has:type=>!!winHandlers[type]?.length,
     change:(filter,value)=>{for(const h of handlers.change)h({target:{matches:q=>q==='[data-filter]',dataset:{filter},value}})},
     click:(action,dataset={})=>{const el={dataset:{action,...dataset},type:'button'};for(const h of handlers.click)h({target:{closest:()=>el,matches:()=>false}})}};
 }
@@ -103,4 +107,84 @@ assert.match(app.html(),/nav-btn active" data-action="tab" data-key="guests"/);
 app=boot(base(),{'wedding-planner-view-v1':'khong-co'});                 // giá trị lạ: về Lịch trình
 assert.match(app.html(),/nav-btn active" data-action="tab" data-key="schedule"/);
 
-console.log('PASS: dựng giao diện ngày cưới trống, ngân sách, khách mời, nút hoàn thành To-do, nhớ tab khi tải lại');
+
+// 6) Nhiều tab, bản sao trên máy, cảnh báo khi rời trang
+const KEY='wedding-planner-local-v1',QKEY='wedding-planner-sheet-pending-v1',FAKE='https://script.google.com/macros/s/TEST/exec';
+const t9=base();t9.todos=[{id:'t9',title:'Việc từ tab khác',category:'Khác',priority:'normal',due:'',assignee:'',status:'open',notes:''}];
+app=boot(base(),{},{webAppUrl:FAKE});app.click('tab',{key:'todo'});
+let before=app.writes.length;app.store[KEY]=JSON.stringify(t9);
+app.fire('storage',{key:KEY,newValue:app.store[KEY]});
+assert.match(app.html(),/Việc từ tab khác/);
+assert.ok(!app.writes.slice(before).includes(KEY),'nhận state từ tab khác không được ghi lại vào localStorage');
+assert.equal(app.store[KEY],JSON.stringify(t9));
+assert.ok(JSON.parse(app.store[QKEY]).pending.includes('Công việc'),'tab ghi xếp hàng tab đã đổi');
+app.fire('storage',{key:'khac',newValue:'{}'});app.fire('storage',{key:KEY,newValue:'không phải JSON'});assert.match(app.html(),/Việc từ tab khác/);
+
+// beforeunload: chỉ cảnh báo khi còn thay đổi chưa gửi
+assert.ok(app.has('beforeunload')&&app.has('pagehide')&&app.has('online')&&app.has('storage'));
+const leave=()=>{const ev={prevented:false,preventDefault(){this.prevented=true}};app.fire('beforeunload',ev);return ev};
+app=boot(base(),{},{webAppUrl:FAKE});assert.equal(leave().prevented,false);
+app.click('budget-target');app.click('close-modal');
+const tst2=base();tst2.todos=[{id:'t1',title:'Việc một',category:'Khác',priority:'normal',due:'',assignee:'',status:'open',notes:''}];
+app=boot(tst2,{},{webAppUrl:FAKE});app.click('complete-todo',{id:'t1'});
+let ev=leave();assert.equal(ev.prevented,true);assert.equal(ev.returnValue,'');
+
+// Bản sao trên máy: liệt kê trong Cài đặt và khôi phục
+const backupState=base({bride:'Cô dâu bản sao'});
+const backups=JSON.stringify([{at:Date.UTC(2026,11,12,7,32),reason:'Trước khi tải từ Sheets',state:backupState}]);
+app=boot(base(),{'wedding-planner-backups-v1':backups});app.click('settings');
+assert.match(app.modal(),/Bản sao trên máy/);assert.match(app.modal(),/Trước khi tải từ Sheets/);
+assert.match(app.modal(),/data-action="restore-backup" data-id="0"[^>]*aria-label="Khôi phục bản sao lúc [^"]+"/);
+assert.doesNotMatch(app.modal(),/hãy tải lại dữ liệu trước khi tiếp tục/);
+app.click('restore-backup',{id:'0',at:String(Date.UTC(2026,11,12,7,32))});
+assert.equal(JSON.parse(app.store[KEY]).meta.bride,'Cô dâu bản sao');assert.equal(app.modal(),'');
+assert.equal(JSON.parse(app.store['wedding-planner-backups-v1'])[0].reason,'Trước khi khôi phục bản sao','lưu dữ liệu hiện tại trước khi khôi phục');
+app=boot(base());app.click('settings');assert.match(app.modal(),/Chưa có bản sao/);
+app=boot(base(),{'wedding-planner-backups-v1':backups});app.win.confirm=()=>false;app.click('settings');app.click('restore-backup',{id:'0',at:String(Date.UTC(2026,11,12,7,32))});
+assert.equal(JSON.parse(app.store[KEY]).meta.bride,'A','Hủy thì không khôi phục');
+// Xóa tất cả dữ liệu: lưu bản sao trước
+app=boot(t9);app.click('reset-data');assert.equal(JSON.parse(app.store['wedding-planner-backups-v1'])[0].state.todos[0].id,'t9');
+
+// Tab phụ: không có khóa đồng bộ
+let waitLock=null;
+const locks={request:(name,o,cb)=>{assert.equal(name,'wedding-planner-sync');if(typeof o==='function'){waitLock=o;return new Promise(()=>{})}return Promise.resolve(cb(null))}};
+app=boot(tst2,{},{webAppUrl:FAKE,navigator:{locks}});
+assert.match(app.html(),/Tab khác đang đồng bộ Google Sheets/);assert.equal(typeof waitLock,'function','tab phụ xếp hàng chờ khóa');
+before=app.writes.length;app.click('complete-todo',{id:'t1'});
+assert.equal(JSON.parse(app.store[KEY]).todos[0].status,'done');assert.ok(!app.writes.slice(before).includes(QKEY),'tab phụ không ghi hàng đợi đồng bộ');
+assert.equal(leave().prevented,false,'tab phụ không cảnh báo khi đóng');
+app.click('retry-sheet');assert.match(app.toast(),/Tab khác đang đồng bộ/);
+app.store[KEY]=JSON.stringify(t9);before=app.writes.length;app.fire('storage',{key:KEY,newValue:app.store[KEY]});app.click('tab',{key:'todo'});
+assert.match(app.html(),/Việc từ tab khác/);assert.ok(!app.writes.slice(before).some(k=>k===KEY||k===QKEY));
+app.store['wedding-planner-sync-status']=JSON.stringify({message:'✓ Đã đồng bộ lúc 14:32',error:false});
+app.fire('storage',{key:'wedding-planner-sync-status',newValue:app.store['wedding-planner-sync-status']});
+app.click('tab',{key:'schedule'});assert.match(app.html(),/Tab khác đang đồng bộ Google Sheets · ✓ Đã đồng bộ lúc 14:32/);
+app.store['wedding-planner-sync-status']=JSON.stringify({message:'Mất kết nối · thử lại sau 5 giây',error:true});
+app.fire('storage',{key:'wedding-planner-sync-status',newValue:app.store['wedding-planner-sync-status']});app.click('tab',{key:'todo'});
+assert.match(app.html(),/class="save-caption sync-error">Tab khác đang đồng bộ Google Sheets · Mất kết nối/,'lỗi của tab ghi vẫn tô đỏ sau khi dựng lại');
+// Tab phụ được khóa khi tab ghi đóng: chỉ gửi những gì chính tab này đã sửa
+app=boot(tst2,{},{webAppUrl:FAKE,navigator:{locks}});app.click('complete-todo',{id:'t1'});
+waitLock({name:'wedding-planner-sync'});
+assert.deepEqual(JSON.parse(app.store[QKEY]).pending,['Công việc']);assert.doesNotMatch(app.html(),/Tab khác đang đồng bộ/);
+
+// Mở trang: dữ liệu máy khác Sheet và không có thay đổi chờ gửi → lưu bản sao rồi lấy dữ liệu Sheet (fetch giả, không gọi mạng)
+const Schema=require('../sheet-schema.js');
+const remoteState=base({bride:'Cô dâu trên Sheet'}),revisions=Object.fromEntries(Schema.names.map(n=>[n,'r2']));
+const fakeFetch=async()=>({ok:true,json:async()=>({ok:true,matrices:Schema.matrixFor(remoteState),revisions})});
+(async()=>{
+  app=boot(t9,{'wedding-planner-anonymous-sync-v1':'1'},{webAppUrl:FAKE,fetch:fakeFetch});
+  for(let i=0;i<5;i++)await new Promise(r=>setImmediate(r));
+  assert.equal(JSON.parse(app.store[KEY]).meta.bride,'Cô dâu trên Sheet');
+  const saved=JSON.parse(app.store['wedding-planner-backups-v1']);
+  assert.equal(saved.length,1);assert.equal(saved[0].reason,'Trước khi tải từ Sheets');assert.equal(saved[0].state.todos[0].id,'t9');
+  app=boot(remoteState,{'wedding-planner-anonymous-sync-v1':'1'},{webAppUrl:FAKE,fetch:fakeFetch});   // giống Sheet: không lưu bản sao
+  for(let i=0;i<5;i++)await new Promise(r=>setImmediate(r));
+  assert.equal(app.store['wedding-planner-backups-v1'],undefined);
+  // navigator.locks lỗi: vẫn đồng bộ như một tab
+  app=boot(base(),{},{webAppUrl:FAKE,navigator:{locks:{request:()=>Promise.reject(Error('SecurityError'))}}});
+  for(let i=0;i<3;i++)await new Promise(r=>setImmediate(r));
+  assert.doesNotMatch(app.html(),/Tab khác đang đồng bộ/);
+  before=app.writes.length;app.click('complete-todo',{id:'x'});app.store[KEY]=JSON.stringify(t9);app.fire('storage',{key:KEY,newValue:app.store[KEY]});
+  assert.ok(JSON.parse(app.store[QKEY]).pending.includes('Công việc'),'khóa lỗi: tab này là tab ghi');
+  console.log('PASS: dựng giao diện ngày cưới trống, ngân sách, khách mời, nút hoàn thành To-do, nhớ tab khi tải lại, nhiều tab, bản sao trên máy, cảnh báo rời trang');
+})().catch(err=>{console.error(err);process.exit(1)});

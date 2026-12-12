@@ -43,12 +43,17 @@ Nếu sửa mã Apps Script sau khi triển khai, vào **Triển khai → Quản
 ## Cách đồng bộ
 
 - Mở trang: website tự tải toàn bộ bảy tab từ Sheet. Mỗi lần thêm, sửa, xóa hoặc đánh dấu, website lưu trên máy rồi tự gửi các tab thay đổi lên Sheet. Trạng thái góc phải cho biết đang gửi, đã xác nhận hoặc có lỗi.
-- Nếu sửa trực tiếp trên Sheet trong lúc website đang mở, dùng **Cài đặt → Tải từ Sheets** trước khi tiếp tục. Nếu cùng một tab thay đổi trên Sheet, website giữ thay đổi trên máy và báo xung đột; bạn có thể tải lại hoặc chủ động dùng **Ghi dữ liệu máy lên Sheets**.
+- Nếu Sheet được sửa ở nơi khác (trực tiếp trên Sheet hoặc từ máy khác) trong lúc website đang mở, lần gửi tiếp theo tự gộp theo từng dòng (theo ID): thêm, sửa hoặc xóa dòng chỉ ở một bên đều được giữ; cùng một dòng bị sửa ở hai nơi thì gộp từng ô. Nếu cùng một ô bị sửa ở cả hai nơi, bản trên máy này thắng. Website báo “Đã gộp thay đổi từ nơi khác ở tab …”.
+- Mất mạng hoặc Apps Script tạm lỗi: dữ liệu vẫn lưu trên máy, website tự thử lại (2, 5, 15, 30, 60 giây) và thử ngay khi có mạng lại hoặc khi quay lại trang. Dòng trạng thái cho biết tab nào còn chờ gửi; nút **Cài đặt → Thử đồng bộ lại** thử ngay.
+- Đóng trang khi còn thay đổi chưa gửi: trình duyệt hỏi xác nhận trước khi rời trang, và website cố gửi lần cuối khi trang đóng.
+- Mở website ở nhiều tab cùng trình duyệt: chỉ một tab đồng bộ Google Sheets; các tab khác hiện “Tab khác đang đồng bộ Google Sheets”, vẫn sửa được và thay đổi được chuyển sang tab đang đồng bộ để gửi. Khi đóng tab đó, một tab còn lại tự nhận việc đồng bộ.
+- Bản sao trên máy: trước khi dữ liệu trên máy bị thay thế (tải từ Sheets, gộp, khôi phục, xóa tất cả), website lưu một bản sao trong trình duyệt (giữ 10 bản gần nhất). Xem và khôi phục ở **Cài đặt → Bản sao trên máy**; bản khôi phục được tự ghi lên Sheet.
+- Sau khi cập nhật website, triển khai lại Apps Script để mỗi lần đồng bộ chỉ cần một yêu cầu: dán nội dung `apps-script/Code.gs` vào trình soạn Apps Script, rồi **Triển khai → Quản lý các bản triển khai → Chỉnh sửa → Phiên bản mới → Triển khai** (giữ nguyên URL). Website vẫn hoạt động với bản triển khai cũ, chỉ chậm hơn vì phải đọc lại Sheet sau mỗi lần ghi.
 - Cột `STT` ở A được tự đánh số theo các dòng có ID/khóa ở B, kể cả khi thêm dòng trực tiếp trong Sheet. Đây chỉ là số để xem; không dùng STT thay cho ID và không sửa công thức trong cột A. ID cũ và các liên kết `ID sự kiện`, `ID nhóm` được giữ nguyên.
 - Lần đầu chuyển từ phiên bản OAuth cũ: nếu dữ liệu trong trình duyệt khác Sheet, website hỏi giữ dữ liệu máy và ghi lên Sheet hay lấy dữ liệu Sheet. Hãy xuất JSON trước nếu cần bản sao lưu.
 - Nút **Sửa tên và ngày cưới** ở góc phải trên cập nhật tên, ngày, số ngày đếm ngược và phần cài đặt. Ngày của từng sự kiện và hạn công việc giữ nguyên.
 - Khi URL Apps Script còn trống, dịch vụ không hoạt động hoặc Apps Script chưa triển khai phiên bản mới, website vẫn lưu trên trình duyệt nhưng **chưa ghi lên Sheet**. Không coi dòng trạng thái này là đã đồng bộ.
-- Website không tự nhận các thay đổi từ Sheet trong lúc trang đang mở; dùng **Tải từ Sheets**. Khi nhiều người sửa cùng một tab gần nhau, một người có thể phải tải lại và nhập lại thay đổi.
+- Website không tự hiện các thay đổi từ Sheet trong lúc trang đang mở cho đến lần gửi tiếp theo (khi đó tự gộp); muốn xem ngay thì dùng **Tải từ Sheets** (dữ liệu trên máy được lưu thành bản sao trước khi thay).
 
 ## Quyền truy cập và dữ liệu cá nhân
 
