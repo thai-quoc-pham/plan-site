@@ -24,8 +24,10 @@ Màu của thẻ số liệu, thẻ thống kê và nhãn trạng thái đi theo
 | `charts.js` | Biểu đồ SVG/HTML, không thư viện (thuần, có test) |
 | `xlsx.js` | Xuất/nhập Excel XLSX và CSV (có test) |
 | `sheet-schema.js`, `sheet-sync.js`, `sheet-config.js` | Sơ đồ dữ liệu và đồng bộ Google Sheets |
+| `backups.js` | Bản sao dữ liệu trên máy trước khi thay thế (có test) |
 | `apps-script/Code.gs` | Mã dán vào Apps Script |
 | `tests/` | Kiểm thử Node.js, chạy bằng `npm test` (không cần cài gói) |
+| `docs/project-graph.html` | Graph tra cứu: phụ thuộc giữa tệp, hàm kèm số dòng, luồng đồng bộ, 7 tab dữ liệu, thao tác UI → hàm (mở trực tiếp bằng trình duyệt) |
 
 Mục tiêu ngân sách được lưu trong tab `Cài đặt` của Sheet (khóa `budgetTarget`), không đổi cấu trúc các tab; không cần cập nhật Apps Script cho tính năng này. `.github/workflows/test.yml` tự chạy `npm test` mỗi khi đẩy mã lên GitHub (token đẩy mã cần quyền **Workflows: Read and write** để cập nhật tệp này).
 
@@ -35,19 +37,25 @@ Mục tiêu ngân sách được lưu trong tab `Cài đặt` của Sheet (khóa
 2. Trong Apps Script, chọn **Triển khai → Triển khai mới → Ứng dụng web**. Chọn **Thực thi với tư cách: Tôi** và **Ai có quyền truy cập: Bất kỳ ai** (không chọn mục bắt buộc có Tài khoản Google). Nhấn **Triển khai**, cấp quyền cho chính tài khoản sở hữu Sheet nếu Google yêu cầu.
 3. Sao chép **URL ứng dụng web** kết thúc bằng `/exec`. Dán vào `webAppUrl` trong [sheet-config.js](./sheet-config.js). Không dùng URL thử nghiệm kết thúc bằng `/dev`.
 4. Chạy `http://127.0.0.1:5500/` bằng Live Server rồi mở tab ẩn danh. Trang sẽ tự tải Sheet. Thử thêm một công việc và kiểm tra tab `Công việc` trong Sheet. Khi dòng trạng thái báo **Đã đồng bộ Google Sheets**, bản ghi đã được đọc lại và xác nhận. Không cần đăng nhập Google trên website.
-5. Đưa `index.html`, `styles.css`, `app.js`, `sheet-config.js`, `sheet-schema.js`, `sheet-sync.js` lên cùng một nhánh GitHub. Vào **Settings → Pages → Deploy from a branch**, chọn nhánh chính và thư mục `/ (root)`. Mở URL Pages để thử tiếp. Apps Script không cần thêm GitHub Pages vào OAuth origins.
+5. Đưa `index.html`, `styles.css`, `app.js`, `stats.js`, `charts.js`, `xlsx.js`, `backups.js`, `sheet-config.js`, `sheet-schema.js`, `sheet-sync.js` lên cùng một nhánh GitHub. Vào **Settings → Pages → Deploy from a branch**, chọn nhánh chính và thư mục `/ (root)`. Mở URL Pages để thử tiếp. Apps Script không cần thêm GitHub Pages vào OAuth origins.
 
 Nếu sửa mã Apps Script sau khi triển khai, vào **Triển khai → Quản lý các bản triển khai → Chỉnh sửa → Phiên bản mới → Triển khai** để URL `/exec` dùng mã mới.
 
 ## Cách đồng bộ
 
 - Mở trang: website tự tải toàn bộ bảy tab từ Sheet. Mỗi lần thêm, sửa, xóa hoặc đánh dấu, website lưu trên máy rồi tự gửi các tab thay đổi lên Sheet. Trạng thái góc phải cho biết đang gửi, đã xác nhận hoặc có lỗi.
-- Nếu sửa trực tiếp trên Sheet trong lúc website đang mở, dùng **Cài đặt → Tải từ Sheets** trước khi tiếp tục. Nếu cùng một tab thay đổi trên Sheet, website giữ thay đổi trên máy và báo xung đột; bạn có thể tải lại hoặc chủ động dùng **Ghi dữ liệu máy lên Sheets**.
+- Nếu Sheet được sửa ở nơi khác (trực tiếp trên Sheet hoặc từ máy khác) trong lúc website đang mở, lần gửi tiếp theo tự gộp theo từng dòng (theo ID): thêm, sửa hoặc xóa dòng chỉ ở một bên đều được giữ; cùng một dòng bị sửa ở hai nơi thì gộp từng ô. Nếu cùng một ô bị sửa ở cả hai nơi, bản trên máy này thắng. Website báo “Đã gộp thay đổi từ nơi khác ở tab …”.
+- Mất mạng hoặc Apps Script tạm lỗi khi gửi: dữ liệu vẫn lưu trên máy, website tự thử lại (2, 5, 15, 30, 60 giây) và thử ngay khi có mạng lại hoặc khi quay lại trang. Nếu lần tải Sheet lúc mở trang thất bại, website cũng tự tải lại khi có mạng lại hoặc khi quay lại trang, rồi gộp các thay đổi đã làm trong lúc chờ. Dòng trạng thái cho biết tab nào còn chờ gửi; nút **Cài đặt → Thử đồng bộ lại** thử ngay.
+- Tab `Khách mời` luôn được gửi kèm tab `Nhóm khách`, tab `Checklist` luôn kèm tab `Lịch trình`, để Sheet không bao giờ có khách thuộc nhóm đã xóa (hay việc thuộc sự kiện đã xóa) khiến không thiết bị nào tải được.
+- Đóng trang khi còn thay đổi chưa gửi: trình duyệt hỏi xác nhận trước khi rời trang, và website cố gửi lần cuối khi trang đóng.
+- Mở website ở nhiều tab cùng trình duyệt: chỉ một tab đồng bộ Google Sheets; các tab khác hiện “Tab khác đang đồng bộ Google Sheets”, vẫn sửa được và thay đổi được chuyển sang tab đang đồng bộ để gửi. Khi đóng tab đó, một tab còn lại tự nhận việc đồng bộ.
+- Bản sao trên máy: trước khi dữ liệu trên máy bị thay thế (tải từ Sheets, gộp, khôi phục, xóa tất cả), website lưu một bản sao trong trình duyệt (giữ 10 bản gần nhất). Xem và khôi phục ở **Cài đặt → Bản sao trên máy**; bản khôi phục được tự ghi lên Sheet. Khi bộ nhớ trình duyệt đầy, website bỏ dần bản sao cũ nhất để lưu dữ liệu đang dùng.
+- Sau khi cập nhật website, triển khai lại Apps Script để mỗi lần đồng bộ chỉ cần một yêu cầu: dán nội dung `apps-script/Code.gs` vào trình soạn Apps Script, rồi **Triển khai → Quản lý các bản triển khai → Chỉnh sửa → Phiên bản mới → Triển khai** (giữ nguyên URL). Website vẫn hoạt động với bản triển khai cũ, chỉ chậm hơn vì phải đọc lại Sheet sau mỗi lần ghi.
 - Cột `STT` ở A được tự đánh số theo các dòng có ID/khóa ở B, kể cả khi thêm dòng trực tiếp trong Sheet. Đây chỉ là số để xem; không dùng STT thay cho ID và không sửa công thức trong cột A. ID cũ và các liên kết `ID sự kiện`, `ID nhóm` được giữ nguyên.
 - Lần đầu chuyển từ phiên bản OAuth cũ: nếu dữ liệu trong trình duyệt khác Sheet, website hỏi giữ dữ liệu máy và ghi lên Sheet hay lấy dữ liệu Sheet. Hãy xuất JSON trước nếu cần bản sao lưu.
 - Nút **Sửa tên và ngày cưới** ở góc phải trên cập nhật tên, ngày, số ngày đếm ngược và phần cài đặt. Ngày của từng sự kiện và hạn công việc giữ nguyên.
-- Khi URL Apps Script còn trống, dịch vụ không hoạt động hoặc Apps Script chưa triển khai phiên bản mới, website vẫn lưu trên trình duyệt nhưng **chưa ghi lên Sheet**. Không coi dòng trạng thái này là đã đồng bộ.
-- Website không tự nhận các thay đổi từ Sheet trong lúc trang đang mở; dùng **Tải từ Sheets**. Khi nhiều người sửa cùng một tab gần nhau, một người có thể phải tải lại và nhập lại thay đổi.
+- Khi URL Apps Script còn trống, dịch vụ không hoạt động, hoặc Apps Script vẫn là bản triển khai từ trước lần cập nhật cột `STT` (xem đầu trang), website vẫn lưu trên trình duyệt nhưng **chưa ghi lên Sheet**. Khi dịch vụ chỉ tạm lỗi, website tự tải lại Sheet lúc có mạng lại hoặc lúc quay lại trang; hoặc bấm **Cài đặt → Thử đồng bộ lại**. (Bản triển khai đã có cột `STT` nhưng chưa có bản Code.gs mới nhất vẫn ghi được, như mục triển khai lại ở trên.) Không coi dòng trạng thái này là đã đồng bộ.
+- Website không tự hiện các thay đổi từ Sheet trong lúc trang đang mở cho đến lần gửi tiếp theo (khi đó tự gộp); muốn xem ngay thì dùng **Tải từ Sheets** (dữ liệu trên máy được lưu thành bản sao trước khi thay).
 
 ## Quyền truy cập và dữ liệu cá nhân
 

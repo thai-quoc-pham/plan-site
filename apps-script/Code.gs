@@ -64,17 +64,23 @@ function dataRows_(matrix) {
     return bytes.map(byte => ('0' + ((byte + 256) % 256).toString(16)).slice(-2)).join('');
   }
 
+  // Đọc bảy tab, không khóa: người gọi tự giữ khóa.
+  function read_(book) {
+    const matrices = {}, revisions = {};
+    NAMES.forEach(name => {
+      const matrix = matrix_(book, name);
+      matrices[name] = matrix;
+      revisions[name] = revision_(dataRows_(matrix));
+    });
+    return {matrices, revisions};
+  }
+
   function snapshot_() {
     const lock = LockService.getScriptLock();
     if (!lock.tryLock(30000)) throw new Error('Sheet đang được cập nhật, vui lòng thử lại.');
     try {
       const book = SpreadsheetApp.openById(SPREADSHEET_ID);
-      const matrices = {}, revisions = {};
-      NAMES.forEach(name => {
-        const matrix = matrix_(book, name);
-        matrices[name] = matrix;
-      revisions[name] = revision_(dataRows_(matrix));
-      });
+      const {matrices, revisions} = read_(book);
       return {ok:true, matrices, revisions};
     } finally { lock.releaseLock(); }
   }
@@ -117,11 +123,16 @@ function dataRows_(matrix) {
       if (!lock.tryLock(30000)) throw new Error('Sheet đang được cập nhật, vui lòng thử lại.');
       const book = SpreadsheetApp.openById(SPREADSHEET_ID);
       const currentByName = {};
+      const conflict = [];
       names.forEach(name => {
         const current = matrix_(book, name);
         currentByName[name] = current;
-        if (revision_(dataRows_(current)) !== request.expected[name]) throw new Error('Tab ' + name + ' đã thay đổi.');
+        if (revision_(dataRows_(current)) !== (request.expected || {})[name]) conflict.push(name);
       });
+      if (conflict.length) {
+        const latest = read_(book);
+        return output_({ok:false, conflict, error:'Tab ' + conflict[0] + ' đã thay đổi.', matrices:latest.matrices, revisions:latest.revisions});
+      }
       names.forEach(name => {
         const sheet = sheet_(book, name);
         const rows = rowsByName[name], width = COLUMNS[name].length;
@@ -144,15 +155,23 @@ function dataRows_(matrix) {
           sheet.getRange(oldRows + 2, BOOLEAN_COLS[name] + (serial ? 1 : 0), rows.length - oldRows, 1).insertCheckboxes();
         }
         if (rows.length) {
+          const textRanges = [];
           for (let column = 1; column <= width; column++) {
             if (column === BOOLEAN_COLS[name] || (NUMBER_COLS[name] || []).includes(column)) continue;
-            sheet.getRange(2, firstDataColumn + column - 1, rows.length, 1).setNumberFormat('@');
+            const letter = String.fromCharCode(64 + firstDataColumn + column - 1);   // cột ≤ 26
+            textRanges.push(letter + '2:' + letter + (rows.length + 1));
           }
+          if (textRanges.length) sheet.getRangeList(textRanges).setNumberFormat('@');
           sheet.getRange(2, firstDataColumn, rows.length, width).setValues(rows);
         }
       });
       SpreadsheetApp.flush();
-      return output_({ok:true});
+      const matrices = {}, revisions = {};
+      names.forEach(name => {
+        matrices[name] = matrix_(book, name);
+        revisions[name] = revision_(dataRows_(matrices[name]));
+      });
+      return output_({ok:true, revisions, matrices});
     } catch (error) {
       console.error(error);
       return output_({ok:false,error:String(error.message || error)});
