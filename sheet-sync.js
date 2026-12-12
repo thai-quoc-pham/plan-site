@@ -3,123 +3,208 @@
   'use strict';
   const schema = root.SheetSchema;
   const config = root.SHEET_CONFIG;
-  const QUEUE_KEY='wedding-planner-sheet-pending-v1';
-  const fingerprint = (state, name) => JSON.stringify(schema.rowsFor(state)[name]);
+  const QUEUE_KEY = 'wedding-planner-sheet-pending-v1';
+  const TIMEOUT_MS = 45000, RETRY_DELAYS = [2000, 5000, 15000, 30000, 60000], MAX_EXIT_BODY = 60000, MAX_SENT = 5, MAX_ROUNDS = 4;
   const endpoint = () => String(config.webAppUrl || '').trim();
+  const clone = value => JSON.parse(JSON.stringify(value));
+  const pick = (object, names) => Object.fromEntries(names.map(name => [name, object[name]]));
+  const pad = n => String(n).padStart(2, '0');
+  // Lỗi tạm thời (mạng, hết giờ, Sheet đang khóa) thì tự thử lại; lỗi khác dừng chờ người dùng.
+  const transient = error => Object.assign(error, {transient: true});
+  const serverError = result => { const error = Error(result?.error || 'Apps Script trả về lỗi.'); return /đang được cập nhật/.test(error.message) ? transient(error) : error; };
+  const isConflict = result => Array.isArray(result?.conflict) || /đã thay đổi/.test(result?.error || '');
   class SheetStore {
-    constructor(onStatus, getState) {
-      this.onStatus=onStatus;this.getState=getState;this.connected=false;
-      let saved={};try{saved=JSON.parse(root.localStorage?.getItem(QUEUE_KEY)||'{}')||{}}catch{}
-      this.revisions=saved.revisions||{};this.baseline={};
-      this.sent=saved.sent||{}; // nội dung đã gửi nhưng chưa đọc lại xác nhận được
-      this.pending=new Set((saved.pending||[]).filter(name=>schema.names.includes(name)));
-      this.dirty=new Set(this.pending);this.busy=false;this.timer=null;this.error='';
+    constructor(onStatus, getState, options = {}) {
+      this.onStatus = onStatus; this.getState = getState; this.onMerge = options.onMerge;
+      let saved = {}; try { saved = JSON.parse(root.localStorage?.getItem(QUEUE_KEY) || '{}') || {}; } catch {}
+      const known = name => schema.names.includes(name);
+      this.revisions = saved.revisions || {};
+      // baseline: chuỗi rows đã xác nhận trên Sheet, đi cặp với revisions
+      this.baseline = Object.fromEntries(Object.entries(saved.baseline || {}).filter(([name, text]) => known(name) && typeof text === 'string'));
+      // sent: các bản đã gửi nhưng chưa xác nhận (bản lưu cũ là một chuỗi)
+      this.sent = Object.fromEntries(Object.entries(saved.sent || {}).filter(([name]) => known(name))
+        .map(([name, list]) => [name, [].concat(list).filter(text => typeof text === 'string').slice(-MAX_SENT)]));
+      this.pending = new Set((saved.pending || []).filter(known));
+      this.dirty = new Set(this.pending);
+      this.connected = false; this.busy = false; this.timer = null; this.error = '';
+      this.retryIn = null; this.failures = 0; this.lastSyncedAt = null;
     }
-    status(message,error=false){this.error=error?message:'';this.onStatus(message,error)}
-    saveQueue(){
-      for(const name of Object.keys(this.sent))if(!this.dirty.has(name))delete this.sent[name];
-      try{root.localStorage?.setItem(QUEUE_KEY,JSON.stringify({pending:[...this.dirty],revisions:this.revisions,sent:this.sent}))}catch{}
+    status(message, error = false) { this.error = error ? message : ''; this.onStatus(message, error); }
+    tabs() { return schema.names.filter(name => this.dirty.has(name) || this.pending.has(name)).join(', '); }
+    saveQueue() {
+      for (const name of Object.keys(this.sent)) if (!this.dirty.has(name)) delete this.sent[name];
+      const dirty = [...this.dirty];
+      try { root.localStorage?.setItem(QUEUE_KEY, JSON.stringify({pending: dirty, revisions: this.revisions, baseline: pick(this.baseline, dirty), sent: this.sent})); } catch {}
     }
-    configured(){return /^https:\/\/script\.google\.com\/macros\/s\/[^/?#]+\/exec$/.test(endpoint())}
-    async fetchSnapshot(){
-      if(!this.configured())throw Error('Chưa cấu hình URL Apps Script trong sheet-config.js.');
-      const callback='__sheet_cb_'+Math.random().toString(36).slice(2);
-      return new Promise((resolve,reject)=>{
-        const script=document.createElement('script');let done=false;
-        const finish=(error,value)=>{if(done)return;done=true;clearTimeout(timer);script.remove();delete root[callback];error?reject(error):resolve(value)};
-        root[callback]=value=>finish(null,value);
-        script.onerror=()=>finish(Error('Không tải được dữ liệu từ Apps Script. Kiểm tra URL triển khai và quyền truy cập.'));
-        script.src=endpoint()+'?callback='+callback+'&nonce='+Date.now()+'-'+Math.random().toString(36).slice(2);
-        const timer=setTimeout(()=>finish(Error('Hết thời gian chờ Apps Script.')),20000);
-        document.head.append(script);
-      });
+    configured() { return /^https:\/\/script\.google\.com\/macros\/s\/[^/?#]+\/exec$/.test(endpoint()); }
+    schedule(delay) { root.clearTimeout(this.timer); this.timer = root.setTimeout(() => { this.timer = null; this.flush(); }, delay); }
+    remember(name, text) { this.sent[name] = (this.sent[name] || []).filter(x => x !== text).concat(text).slice(-MAX_SENT); }
+    // Apps Script trả CORS cho GET và cho redirect của POST text/plain, nên đọc được JSON. Lỗi tạm thời có `transient`.
+    async call(method, body) {
+      if (!this.configured()) throw Error('Chưa cấu hình URL Apps Script trong sheet-config.js.');
+      const controller = root.AbortController ? new root.AbortController() : null;
+      const timer = root.setTimeout(() => controller?.abort(), TIMEOUT_MS);
+      try {
+        const response = await root.fetch(endpoint(), {method, mode: 'cors', redirect: 'follow', cache: 'no-store', signal: controller?.signal,
+          headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: body === undefined ? undefined : JSON.stringify(body)});
+        if (!response.ok) { const error = Error(`Apps Script trả về lỗi HTTP ${response.status}.`); throw response.status >= 500 ? transient(error) : error; }
+        return await response.json();
+      } catch (error) {
+        if (error?.name === 'AbortError' || error?.name === 'TimeoutError') throw transient(Error('Hết thời gian chờ Apps Script.'));
+        if (error?.name === 'TypeError') throw transient(Error('Không kết nối được Apps Script.'));
+        if (error?.name === 'SyntaxError') throw Error('Apps Script không trả về JSON. Kiểm tra URL triển khai và quyền truy cập.');
+        throw error;
+      } finally { root.clearTimeout(timer); }
     }
-    async snapshot(fallback){
-      const result=await this.fetchSnapshot();
-      if(!result?.ok){
-        throw Error(result?.error||'Apps Script trả về lỗi.');
-      }
-      const state=schema.parse(result.matrices,fallback);
-      return {state,revisions:result.revisions};
-    }
-    async connect(fallback){
+    async remote() { const result = await this.call('GET'); if (!result?.ok) throw serverError(result); return result; }
+    async snapshot(fallback) { const result = await this.remote(); return {state: schema.parse(result.matrices, fallback), revisions: result.revisions}; }
+    async connect(fallback) {
       this.status('Đang tải Google Sheets…');
-      const result=await this.snapshot(fallback);
-      this.latestRevisions=result.revisions;
-      const known=this.revisions;
-      this.revisions={...result.revisions};
-      for(const name of this.dirty)if(known[name])this.revisions[name]=known[name];
-      this.baseline=Object.fromEntries(schema.names.map(name=>[name,fingerprint(result.state,name)]));
-      this.connected=true;this.saveQueue();this.status('✓ Đã tải Google Sheets');
-      return result.state;
+      const {state, revisions} = await this.snapshot(fallback);
+      const rows = schema.rowsFor(state), kept = {revisions: this.revisions, baseline: this.baseline};
+      this.latestRevisions = revisions;
+      this.revisions = {...revisions};
+      this.baseline = Object.fromEntries(schema.names.map(name => [name, JSON.stringify(rows[name])]));
+      // Tab còn thay đổi chưa xác nhận giữ cặp phiên bản + baseline đã biết, để lần ghi sau nhận ra bản của mình hoặc gộp đúng.
+      for (const name of this.dirty) if (kept.revisions[name]) {
+        this.revisions[name] = kept.revisions[name];
+        if (kept.baseline[name] != null) this.baseline[name] = kept.baseline[name]; else delete this.baseline[name];
+      }
+      this.connected = true; this.saveQueue(); this.status('✓ Đã tải Google Sheets');
+      return state;
     }
-    async read(fallback){return (await this.snapshot(fallback)).state}
-    queue(names){
-      for(const name of names){this.pending.add(name);this.dirty.add(name)}
+    async read(fallback) { return (await this.snapshot(fallback)).state; }
+    queue(names) {
+      for (const name of names) { this.pending.add(name); this.dirty.add(name); }
       this.saveQueue();
-      if(!this.configured()){this.status('Chỉ lưu trên máy · Chưa triển khai Apps Script',true);return}
-      if(!this.connected){this.status('Đang chờ tải Google Sheets…');return}
-      clearTimeout(this.timer);this.timer=setTimeout(()=>this.flush(),450);
-      this.status('Chưa đồng bộ lên Google Sheets');
+      if (!this.configured()) { this.status('Chỉ lưu trên máy · Chưa triển khai Apps Script', true); return; }
+      if (!this.connected) { this.status('Đang chờ tải Google Sheets…'); return; }
+      // Đang chờ thử lại sau lỗi tạm thời: không gọi sớm hơn lịch đã hẹn.
+      if (this.retryIn != null) { this.status('Mất kết nối · chờ gửi: ' + this.tabs(), true); return; }
+      this.schedule(450);
+      this.status('Chưa đồng bộ: ' + this.tabs());
     }
-    async postChanges(changes,expected){
-      const response=await fetch(endpoint(),{method:'POST',mode:'no-cors',redirect:'follow',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({changes,expected})});
-      // Apps Script ContentService không trả CORS; xác nhận bằng lần đọc độc lập ngay sau POST.
-      if(response.type!=='opaque'&&!response.ok)throw Error('Không gửi được dữ liệu tới Apps Script.');
+    retryNow() { this.failures = 0; this.retryIn = null; for (const name of this.dirty) this.pending.add(name); return this.flush(); }
+    // Xác nhận bằng dữ liệu server trả về (Code.gs mới) hoặc đọc lại một lần (Code.gs cũ). Tab lệch giữ cặp cũ + sent.
+    async confirm(result, local, names, text) {
+      const remote = result.revisions && result.matrices ? result : await this.remote();
+      const rows = schema.rowsFor(schema.parse({...schema.matrixFor(local), ...remote.matrices}, local)), wrong = [];
+      for (const name of names) {
+        if (JSON.stringify(rows[name]) !== text[name]) { wrong.push(name); continue; }
+        this.revisions[name] = remote.revisions[name]; this.baseline[name] = text[name]; delete this.sent[name];
+      }
+      this.saveQueue();
+      if (wrong.length) throw Error(`Chưa xác nhận được dữ liệu ở tab ${wrong.join(', ')}. Kiểm tra Apps Script rồi thử đồng bộ lại.`);
     }
-    // Dữ liệu trên trang đổi ngay trong lúc đang đồng bộ, nên mọi so sánh phải dùng bản chụp (chuỗi) tại lúc gửi.
-    snapshotRows(state,names){const all=schema.rowsFor(state);return {all,text:Object.fromEntries(names.map(name=>[name,JSON.stringify(all[name])]))}}
-    confirm(after,text,names){for(const name of names)if(fingerprint(after.state,name)!==text[name])throw Error(`Chưa xác nhận được dữ liệu ở tab ${name}. Kiểm tra Apps Script rồi thử đồng bộ lại.`)}
-    async flush(){
-      if(!this.connected||this.busy||!this.pending.size)return;
-      this.busy=true;const names=[...this.pending];this.pending.clear();
-      try{
-        const local=this.getState(),{all,text}=this.snapshotRows(local,names);
-        this.status('Đang đồng bộ Google Sheets…');
-        const before=await this.snapshot(local);
-        const toWrite=names.filter(name=>fingerprint(before.state,name)!==text[name]);
-        for(const name of toWrite){
-          // Khác phiên bản đã nhớ chỉ là xung đột khi nội dung trên Sheet không phải do chính trình duyệt này ghi.
-          if(before.revisions[name]!==this.revisions[name]&&fingerprint(before.state,name)!==this.sent[name])throw Error(`Tab ${name} đã thay đổi trên Google Sheets. Mở Cài đặt, chọn “Tải từ Sheets” để lấy dữ liệu trên Sheet, hoặc “Ghi dữ liệu máy lên Sheets” để giữ dữ liệu trên máy.`);
-        }
-        if(toWrite.length){
-          for(const name of toWrite){this.revisions[name]=before.revisions[name];this.sent[name]=text[name]}
+    async flush() {
+      if (!this.connected || this.busy || !this.pending.size) return;
+      if (root.navigator?.onLine === false) {
+        root.clearTimeout(this.timer); this.timer = null; this.retryIn = null;
+        this.status('Đang ngoại tuyến · chờ gửi: ' + this.tabs()); return;
+      }
+      this.busy = true; root.clearTimeout(this.timer); this.timer = null;
+      let forced = null, again = false;
+      try {
+        for (let round = 0; ; round++) {
+          if (round === MAX_ROUNDS) throw transient(Error('Google Sheets đang thay đổi liên tục.'));
+          // Chụp dữ liệu (bản sao: trang có thể đổi state ngay trong lúc gửi); tab trùng baseline thì không cần ghi.
+          const local = clone(forced || this.getState()), rows = schema.rowsFor(local), text = {};
+          for (const name of schema.names) if (this.dirty.has(name) || this.pending.has(name)) {
+            const value = JSON.stringify(rows[name]);
+            if (value === this.baseline[name]) { this.dirty.delete(name); this.pending.delete(name); } else text[name] = value;
+          }
+          const names = Object.keys(text);
+          if (!names.length) { this.saveQueue(); break; }
+          for (const name of names) { this.dirty.add(name); this.remember(name, text[name]); }
           this.saveQueue();
-          await this.postChanges(Object.fromEntries(toWrite.map(name=>[name,all[name]])),Object.fromEntries(toWrite.map(name=>[name,before.revisions[name]])));
+          this.status('Đang đồng bộ Google Sheets…');
+          const result = await this.call('POST', {changes: pick(rows, names), expected: pick(this.revisions, names)});
+          if (result?.ok) {
+            await this.confirm(result, local, names, text);
+            const now = schema.rowsFor(this.getState());
+            for (const name of names) {
+              if (JSON.stringify(now[name]) === this.baseline[name]) { this.dirty.delete(name); this.pending.delete(name); }
+              else this.pending.add(name);   // người dùng sửa tiếp trong lúc gửi
+            }
+            this.saveQueue();
+            break;
+          }
+          if (!isConflict(result)) throw serverError(result);
+          // Xung đột: lấy bản trên Sheet (kèm trong phản hồi, Code.gs cũ thì đọc lại) rồi gộp ba chiều theo ID dòng.
+          const remote = result.matrices && result.revisions ? result : await this.remote();
+          const remoteState = schema.parse(remote.matrices, local), remoteRows = schema.rowsFor(remoteState), base = {}, merge = [];
+          for (const name of names) {
+            if (remote.revisions[name] === this.revisions[name]) continue;
+            const value = JSON.stringify(remoteRows[name]);
+            // Bản trên Sheet là bản máy này đã gửi (mất phản hồi lần trước): không gộp.
+            if (!(this.sent[name] || []).includes(value)) {
+              merge.push(name);
+              base[name] = this.baseline[name] != null ? JSON.parse(this.baseline[name]) : remoteRows[name];
+            }
+            this.revisions[name] = remote.revisions[name]; this.baseline[name] = value;
+          }
+          if (merge.length) {
+            const merged = schema.mergeState(forced || this.getState(), remoteState, base, merge);
+            if (this.onMerge) { forced = null; this.onMerge(merged, merge); } else forced = merged;
+          }
+          this.saveQueue();
         }
-        const after=toWrite.length?await this.snapshot(local):before;
-        this.confirm(after,text,names);
-        this.revisions=after.revisions;
-        for(const name of names){
-          this.baseline[name]=text[name];delete this.sent[name];
-          if(!this.pending.has(name)&&fingerprint(this.getState(),name)===text[name])this.dirty.delete(name);
-          else this.pending.add(name);
-        }
+        this.failures = 0; this.retryIn = null; this.lastSyncedAt = Date.now();
+        const at = new Date(this.lastSyncedAt);
+        this.status(this.pending.size ? 'Chưa đồng bộ: ' + this.tabs() : `✓ Đã đồng bộ lúc ${pad(at.getHours())}:${pad(at.getMinutes())}`);
+        again = this.pending.size > 0;
+      } catch (error) {
+        for (const name of this.dirty) this.pending.add(name);
         this.saveQueue();
-        this.status(this.pending.size?'Chưa đồng bộ lên Google Sheets':'✓ Đã đồng bộ Google Sheets');
-      }catch(ex){for(const name of names)this.pending.add(name);this.saveQueue();this.status(ex.message||'Đồng bộ thất bại.',true)}
-      finally{this.busy=false;if(this.pending.size&&!this.error){clearTimeout(this.timer);this.timer=setTimeout(()=>this.flush(),450)}}
+        if (error?.transient) {
+          const delay = RETRY_DELAYS[Math.min(this.failures++, RETRY_DELAYS.length - 1)];
+          this.retryIn = delay; this.schedule(delay);
+          this.status(`Mất kết nối · thử lại sau ${delay / 1000} giây · chờ gửi: ${this.tabs()}`, true);
+        } else { this.retryIn = null; this.status(error?.message || 'Đồng bộ thất bại.', true); }
+      } finally { this.busy = false; if (again) this.schedule(450); }
     }
-    async overwrite(state){
-      if(!this.connected)throw Error('Chưa tải được Google Sheets.');
-      if(this.busy)throw Error('Đang đồng bộ. Vui lòng thử lại sau.');
-      this.busy=true;clearTimeout(this.timer);
-      try{
-        const names=schema.names,{all,text}=this.snapshotRows(state,names);
-        const before=await this.snapshot(state);
-        for(const name of names){this.dirty.add(name);this.revisions[name]=before.revisions[name];this.sent[name]=text[name]}
+    // Gọi khi rời trang (pagehide): gửi keepalive, không chờ phản hồi; sent được lưu trước để lần mở sau nhận ra.
+    flushOnExit() {
+      if (!this.connected || !this.configured()) return;
+      const rows = schema.rowsFor(this.getState()), text = {};
+      for (const name of schema.names) if (this.dirty.has(name) || this.pending.has(name)) {
+        const value = JSON.stringify(rows[name]);
+        if (value !== this.baseline[name]) text[name] = value;
+      }
+      const names = Object.keys(text);
+      if (!names.length) return;
+      const body = JSON.stringify({changes: pick(rows, names), expected: pick(this.revisions, names)});
+      if (body.length > MAX_EXIT_BODY) return;
+      for (const name of names) this.remember(name, text[name]);
+      this.saveQueue();
+      try { root.fetch(endpoint(), {method: 'POST', keepalive: true, mode: 'no-cors', body})?.catch?.(() => {}); } catch {}
+    }
+    async overwrite(state) {
+      if (!this.connected) throw Error('Chưa tải được Google Sheets.');
+      if (this.busy) throw Error('Đang đồng bộ. Vui lòng thử lại sau.');
+      this.busy = true; root.clearTimeout(this.timer); this.timer = null;
+      let again = false;
+      try {
+        const local = clone(state), names = schema.names, rows = schema.rowsFor(local), text = {};
+        for (const name of names) { text[name] = JSON.stringify(rows[name]); this.dirty.add(name); this.remember(name, text[name]); }
         this.saveQueue();
-        await this.postChanges(all,before.revisions);
-        const after=await this.snapshot(state);
-        this.confirm(after,text,names);
-        this.revisions=after.revisions;
-        this.baseline={...text};
-        this.pending.clear();this.dirty.clear();
-        for(const name of names)if(fingerprint(this.getState(),name)!==text[name]){this.pending.add(name);this.dirty.add(name)}
-        this.error='';this.saveQueue();
-        this.status(this.pending.size?'Chưa đồng bộ lên Google Sheets':'✓ Đã ghi dữ liệu lên Google Sheets');
-      }finally{this.busy=false;if(this.pending.size&&!this.error){clearTimeout(this.timer);this.timer=setTimeout(()=>this.flush(),450)}}
+        let result;
+        for (let round = 0; round < MAX_ROUNDS; round++) {
+          result = await this.call('POST', {changes: rows, expected: pick(this.revisions, names)});
+          if (result?.ok || !isConflict(result)) break;
+          // Ghi đè có chủ ý: lấy phiên bản mới nhất rồi gửi lại.
+          Object.assign(this.revisions, (result.revisions ? result : await this.remote()).revisions);
+        }
+        if (!result?.ok) throw serverError(result);
+        await this.confirm(result, local, names, text);
+        const now = schema.rowsFor(this.getState());
+        this.pending.clear(); this.dirty.clear();
+        for (const name of names) if (JSON.stringify(now[name]) !== text[name]) { this.pending.add(name); this.dirty.add(name); }
+        this.failures = 0; this.retryIn = null; this.lastSyncedAt = Date.now(); this.saveQueue();
+        this.status(this.pending.size ? 'Chưa đồng bộ: ' + this.tabs() : '✓ Đã ghi dữ liệu lên Google Sheets');
+        again = this.pending.size > 0;
+      } finally { this.busy = false; if (again) this.schedule(450); }
     }
   }
-  root.SheetStore=SheetStore;
+  root.SheetStore = SheetStore;
 })(window);
