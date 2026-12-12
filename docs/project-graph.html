@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex, nofollow" />
+<title>Graph dự án · Kế hoạch đám cưới</title>
+<style>
+:root{
+  --bg:#f6f8fa;--panel:#fff;--ink:#1f2a37;--muted:#5b6675;--line:#d8dee6;--focus:#2563eb;
+  --ui:#dbeafe;--ui-b:#3b82f6;--logic:#dcfce7;--logic-b:#16a34a;--sync:#ede9fe;--sync-b:#7c3aed;
+  --ext:#fef3c7;--ext-b:#d97706;--test:#f1f5f9;--test-b:#64748b;--hit:#fde68a;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0f1419;--panel:#171e26;--ink:#e6edf3;--muted:#9aa7b4;--line:#2d3742;--focus:#60a5fa;
+  --ui:#16294a;--ui-b:#60a5fa;--logic:#123524;--logic-b:#4ade80;--sync:#2a2148;--sync-b:#a78bfa;
+  --ext:#3a2a0c;--ext-b:#fbbf24;--test:#1e2833;--test-b:#94a3b8;--hit:#6b5a12;
+}}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.55 Nunito,system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink)}
+header{padding:20px 24px 8px;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between}
+h1{font-size:22px;margin:0}
+header p{margin:2px 0 0;color:var(--muted)}
+.search{display:flex;gap:8px;align-items:center}
+.search input{width:min(360px,80vw);padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);font:inherit}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+nav.tabs{display:flex;gap:6px;padding:0 24px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+nav.tabs button{border:0;background:none;color:var(--muted);font:inherit;font-weight:700;padding:10px 14px;border-bottom:3px solid transparent;cursor:pointer;min-height:44px}
+nav.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--focus)}
+main{padding:16px 24px 40px}
+section[hidden]{display:none}
+.grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr);gap:16px;align-items:start}
+@media (max-width:900px){.grid{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+svg{width:100%;height:auto;display:block}
+.node rect{stroke-width:2;rx:12}
+.node text{fill:var(--ink);font-size:13px;pointer-events:none}
+.node .sub{fill:var(--muted);font-size:11px}
+.node{cursor:pointer}
+.node:focus{outline:none}
+.node:focus rect,.node.sel rect{stroke-width:4}
+.node.hit rect{fill:var(--hit)}
+.node.dim{opacity:.3}
+.edge{stroke:var(--muted);stroke-width:1.4;fill:none;opacity:.55}
+.edge.on{stroke:var(--focus);opacity:1;stroke-width:2.4}
+.edge-label{fill:var(--muted);font-size:10px}
+.l-ui rect{fill:var(--ui);stroke:var(--ui-b)} .l-logic rect{fill:var(--logic);stroke:var(--logic-b)}
+.l-sync rect{fill:var(--sync);stroke:var(--sync-b)} .l-ext rect{fill:var(--ext);stroke:var(--ext-b)}
+.l-test rect{fill:var(--test);stroke:var(--test-b)}
+.legend{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px;font-size:13px;color:var(--muted)}
+.legend span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;border:2px solid var(--b);background:var(--f)}
+h2{font-size:17px;margin:0 0 4px}
+h3{font-size:14px;margin:14px 0 6px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+code,.mono{font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
+ul.fns{list-style:none;margin:0;padding:0}
+ul.fns li{padding:6px 0;border-top:1px solid var(--line)}
+ul.fns li:first-child{border-top:0}
+ul.fns code{font-weight:700}
+.loc{color:var(--muted);font-size:12px;margin-left:6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:4px 10px;font:inherit;font-size:13px;cursor:pointer;min-height:32px}
+mark{background:var(--hit);color:inherit;border-radius:3px}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th,td{text-align:left;padding:7px 8px;border-top:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:700;border-top:0}
+tr.hide{display:none}
+ol.flow{margin:0;padding-left:22px}
+ol.flow li{margin:8px 0}
+.results{margin-top:8px;font-size:13px;color:var(--muted)}
+.cols-wrap{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+.cols-wrap .card h2{display:flex;justify-content:space-between;gap:8px}
+.note{color:var(--muted);font-size:13px}
+#p-act .card{overflow-x:auto}
+#acttable td.mono{white-space:nowrap}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Graph dự án · Kế hoạch đám cưới</h1>
+    <p>Bản đồ tệp, hàm, luồng đồng bộ và dữ liệu. Bấm một ô để xem chi tiết; số dòng có dạng <code>tệp:dòng</code>.</p>
+  </div>
+  <div class="search">
+    <label for="q" class="note">Tìm</label>
+    <input id="q" type="search" placeholder="hàm, tab Sheet, thao tác… (vd: flush, Khách mời, export)" autocomplete="off" />
+  </div>
+</header>
+<nav class="tabs" role="tablist" aria-label="Các góc nhìn">
+  <button role="tab" id="t-arch" aria-controls="p-arch" aria-selected="true">Kiến trúc</button>
+  <button role="tab" id="t-flow" aria-controls="p-flow" aria-selected="false" tabindex="-1">Luồng đồng bộ</button>
+  <button role="tab" id="t-data" aria-controls="p-data" aria-selected="false" tabindex="-1">Dữ liệu 7 tab</button>
+  <button role="tab" id="t-act" aria-controls="p-act" aria-selected="false" tabindex="-1">Thao tác UI → hàm</button>
+</nav>
+<main>
+  <section id="p-arch" role="tabpanel" aria-labelledby="t-arch">
+    <div class="grid">
+      <div class="card">
+        <svg id="graph" viewBox="0 0 900 600" role="group" aria-label="Sơ đồ phụ thuộc giữa các tệp"></svg>
+        <div class="legend">
+          <span style="--f:var(--ui);--b:var(--ui-b)">Giao diện</span>
+          <span style="--f:var(--logic);--b:var(--logic-b)">Logic thuần (có test)</span>
+          <span style="--f:var(--sync);--b:var(--sync-b)">Dữ liệu &amp; đồng bộ</span>
+          <span style="--f:var(--ext);--b:var(--ext-b)">Bên ngoài (Google)</span>
+          <span style="--f:var(--test);--b:var(--test-b)">Kiểm thử</span>
+        </div>
+        <div class="results" id="results" aria-live="polite"></div>
+      </div>
+      <aside class="card" id="detail" aria-live="polite"></aside>
+    </div>
+  </section>
+
+  <section id="p-flow" role="tabpanel" aria-labelledby="t-flow" hidden>
+    <div class="grid">
+      <div class="card">
+        <h2>Mở trang · <code>startSheet()</code> <span class="loc">app.js:521</span></h2>
+        <ol class="flow">
+          <li><code>index.html</code> nạp script theo thứ tự: config → schema → sync → stats → charts → xlsx → app.</li>
+          <li><code>app.js:174</code> đọc <code>localStorage['wedding-planner-local-v1']</code> → <code>normalizeState()</code> (hoặc <code>defaultState()</code>), rồi <code>render()</code>.</li>
+          <li><code>SheetStore.connect()</code> <span class="loc">sheet-sync.js:45</span> → <code>fetchSnapshot()</code> gọi JSONP <code>GET /exec?callback=…</code> → Apps Script <code>doGet()</code> → <code>snapshot_()</code> trả <code>{matrices, revisions}</code> (revision = SHA-256 từng tab).</li>
+          <li><code>SheetSchema.parse()</code> <span class="loc">sheet-schema.js:42</span> chuyển ma trận → <code>state</code>.</li>
+          <li>Ba nhánh: còn tab chưa gửi (<code>dirty</code>) → <code>mergeLocal()</code> rồi <code>flush()</code>; lần đầu có dữ liệu cũ khác Sheet → hỏi rồi <code>overwrite()</code>; còn lại → lấy dữ liệu Sheet.</li>
+        </ol>
+        <h2 style="margin-top:18px">Mỗi lần sửa · <code>update()</code> <span class="loc">app.js:191</span></h2>
+        <ol class="flow">
+          <li>Thao tác (click/submit) → <code>handleAction()</code> / <code>submitForm()</code> đổi <code>state</code> → <code>update()</code>.</li>
+          <li><code>update()</code> so <code>rowsFor(state)</code> với lần trước để tìm tab đổi → <code>persist()</code> (localStorage) → <code>render()</code> → <code>sheetStore.queue(tabs)</code>.</li>
+          <li><code>queue()</code> <span class="loc">sheet-sync.js:57</span> lưu hàng đợi vào <code>wedding-planner-sheet-pending-v1</code>, hẹn <code>flush()</code> sau 450 ms.</li>
+          <li><code>flush()</code> <span class="loc">sheet-sync.js:73</span>: chụp chuỗi từng tab → đọc lại Sheet (<code>before</code>) → kiểm tra xung đột bằng revision + <code>sent</code> → <code>postChanges()</code> (POST no-cors, kèm <code>expected</code> revision).</li>
+          <li>Apps Script <code>doPost()</code> <span class="loc">Code.gs:107</span>: khóa, <code>validateRows_()</code>, so revision, ghi cột chữ dạng <code>@</code>, thêm checkbox, giữ công thức STT.</li>
+          <li>POST không đọc được phản hồi (opaque) → <code>snapshot()</code> lần nữa (<code>after</code>) và <code>confirm()</code> từng tab. Khớp → "✓ Đã đồng bộ"; lỗi → giữ trong <code>pending</code>, báo trạng thái.</li>
+        </ol>
+        <h2 style="margin-top:18px">Thao tác thủ công trong Cài đặt</h2>
+        <ul>
+          <li><b>Tải từ Sheets</b> → <code>reloadSheet()</code> <span class="loc">app.js:540</span>: thay state bằng dữ liệu Sheet, xóa hàng đợi.</li>
+          <li><b>Ghi dữ liệu máy lên Sheets</b> → <code>uploadSheet()</code> <span class="loc">app.js:550</span> → <code>overwrite()</code> <span class="loc">sheet-sync.js:103</span>: ghi cả 7 tab.</li>
+        </ul>
+      </div>
+      <aside class="card">
+        <h2>Khóa lưu trên trình duyệt</h2>
+        <table>
+          <tr><th>Khóa</th><th>Nội dung</th></tr>
+          <tr><td class="mono">wedding-planner-local-v1</td><td>Toàn bộ <code>state</code> (app.js:7)</td></tr>
+          <tr><td class="mono">wedding-planner-sheet-pending-v1</td><td>Tab chờ gửi, revisions, <code>sent</code> (sheet-sync.js:6)</td></tr>
+          <tr><td class="mono">wedding-planner-anonymous-sync-v1</td><td>Đã chuyển khỏi bản OAuth cũ (app.js:7)</td></tr>
+          <tr><td class="mono">wedding-planner-view-v1</td><td>Tab đang xem (app.js:179)</td></tr>
+          <tr><td class="mono">wedding-planner-scroll-v1</td><td>Vị trí cuộn, sessionStorage (app.js:179)</td></tr>
+        </table>
+        <h3>Trạng thái trong SheetStore</h3>
+        <ul class="fns">
+          <li><code>pending</code> tab đang chờ lần <code>flush</code> tới</li>
+          <li><code>dirty</code> tab chưa xác nhận trên Sheet (gồm cả pending)</li>
+          <li><code>revisions</code> SHA-256 đã biết của từng tab trên Sheet</li>
+          <li><code>sent</code> chuỗi đã gửi nhưng chưa đọc lại xác nhận; giúp phân biệt "chính mình ghi" với xung đột thật</li>
+          <li><code>baseline</code> dấu vân tay lần đồng bộ gần nhất</li>
+        </ul>
+      </aside>
+    </div>
+  </section>
+
+  <section id="p-data" role="tabpanel" aria-labelledby="t-data" hidden>
+    <p class="note">Mỗi tab có cột <code>STT</code> (công thức) ở A, ID/khóa ở B. Ánh xạ cột ↔ state ở <code>sheet-schema.js:32</code> (<code>rowsFor</code>) và <code>:42</code> (<code>parse</code>); kiểu ô ở <code>Code.gs:18–20</code>.</p>
+    <div class="cols-wrap" id="datacards"></div>
+  </section>
+
+  <section id="p-act" role="tabpanel" aria-labelledby="t-act" hidden>
+    <div class="card">
+      <p class="note" style="margin-top:0">Mọi nút có <code>data-action</code>; <code>handleAction()</code> <span class="loc">app.js:557</span> rẽ nhánh theo tên. Form trong modal đi qua <code>submitForm()</code> <span class="loc">app.js:411</span>.</p>
+      <table id="acttable"><thead><tr><th>data-action</th><th>Gọi tới</th><th>Ghi chú</th></tr></thead><tbody></tbody></table>
+    </div>
+  </section>
+</main>
+
+<script>
+'use strict';
+const NODES=[
+ {id:'html',file:'index.html',layer:'ui',x:40,y:30,title:'index.html',sub:'Khung trang + thứ tự script',
+  role:'Trang duy nhất. Có #app, #modal-root, #toast-root. Nạp script defer kèm ?v= để phá cache.',
+  fns:[['script order',23,'config → schema → sync → stats → charts → xlsx → app']]},
+ {id:'css',file:'styles.css',layer:'ui',x:40,y:150,title:'styles.css',sub:'Giao diện, màu theo ý nghĩa',
+  role:'Toàn bộ CSS. Quy ước màu: xanh dương = tổng, mint = tốt, vàng = chờ, đỏ = quá hạn, lavender = tiến độ.',fns:[]},
+ {id:'app',file:'app.js',layer:'ui',x:330,y:30,title:'app.js',sub:'Trạng thái, render, thao tác (639 dòng)',
+  role:'Lõi giao diện: giữ state/view, render 4 tab, modal, form, xuất/nhập, khởi động đồng bộ.',
+  fns:[
+   ['defaultState / normalizeState',161,'Tạo và chuẩn hóa state (version 2)'],
+   ['state (khởi tạo)',174,'Đọc localStorage'],
+   ['setSyncStatus',187,'Cập nhật dòng trạng thái đồng bộ'],
+   ['sheetStore',188,'new SheetStore(setSyncStatus, ()=>state)'],
+   ['persist',190,'Ghi state vào localStorage'],
+   ['update',191,'Tìm tab đổi → persist → render → queue'],
+   ['layout',205,'Topbar, nav, masthead, footer'],
+   ['render',218,'Chọn renderSchedule/Todos/Budget/Guests'],
+   ['renderSchedule',221,'Tab Lịch trình'],
+   ['renderTodos',240,'Tab To-do'],
+   ['budgetInsights',254,'Cảnh báo ngân sách'],
+   ['renderBudget',269,'Tab Ngân sách (dùng Stats + Charts)'],
+   ['guestGroupHtml',289,'Một nhóm khách + bộ lọc thiệp'],
+   ['guestInsights',299,'Thống kê khách mời'],
+   ['renderGuests',317,'Tab Khách mời'],
+   ['renderTableSeating',326,'Sơ đồ bàn'],
+   ['showModal / closeModal',339,'Modal dùng chung'],
+   ['openSchedule / openTodo / openBudget / openGuest',344,'Mở form sửa'],
+   ['openSettings',372,'Cài đặt + nút Tải/Ghi Sheets'],
+   ['openWeddingInfo / applyWeddingInfo',382,'Sửa tên, ngày cưới'],
+   ['parseGuestLine',404,'Nhập nhanh "Tên - SĐT - +2"'],
+   ['submitForm',411,'Xử lý mọi form modal'],
+   ['exportJSON / exportCSV / exportXLSX',457,'Xuất dữ liệu'],
+   ['guestRows / scheduleRows / todoRows / budgetRows / tableRows',460,'Dòng cho file xuất'],
+   ['importGuestRows',467,'Nhập khách từ Excel/CSV'],
+   ['seedSchedule / seedTodo / seedBudget',483,'Dữ liệu mẫu'],
+   ['startSheet',521,'Kết nối Sheet khi mở trang'],
+   ['reloadSheet',540,'Tải từ Sheets'],
+   ['uploadSheet',550,'Ghi dữ liệu máy lên Sheets'],
+   ['handleAction',557,'Bảng rẽ nhánh data-action'],
+   ['event listeners',609,'click / change / input / keydown / submit / drag nhóm khách']]},
+ {id:'stats',file:'stats.js',layer:'logic',x:330,y:250,title:'stats.js',sub:'window.WeddingStats',
+  role:'Thống kê thuần, không đụng DOM.',
+  fns:[['cost',16,'Thực tế nếu có, không thì dự trù'],['budgetStats',18,'Tổng, theo danh mục, lịch thanh toán, mục tiêu, bình quân khách/mâm'],
+   ['party / checked',56,'Số người một khách, số đã đến'],['guestStats',61,'Cơ cấu RSVP, thiệp, trùng tên/SĐT, bàn quá tải'],
+   ['actualTone / owedTone',92,'Màu thẻ ngân sách']]},
+ {id:'charts',file:'charts.js',layer:'logic',x:330,y:340,title:'charts.js',sub:'window.WeddingCharts',
+  role:'Biểu đồ SVG/HTML thuần, luôn kèm chữ + số.',
+  fns:[['donut',13,'Biểu đồ tròn, gộp "Khác" khi > 8 lát'],['bars',36,'Thanh ngang nhiều series'],['stack',50,'Thanh xếp chồng'],['progress',58,'Thanh tiến độ so mục tiêu']]},
+ {id:'xlsx',file:'xlsx.js',layer:'logic',x:330,y:430,title:'xlsx.js',sub:'window.WeddingXlsx',
+  role:'Xuất/nhập XLSX và CSV không thư viện.',
+  fns:[['crc32 / encodeZip',9,'Ghi ZIP (store)'],['excelBlob',19,'Tạo .xlsx một sheet'],['unzip',30,'Đọc ZIP store/deflate'],['parseXLSX',45,'Đọc trang tính đầu tiên'],['readCSV',55,'Tự đoán dấu phân cách']]},
+ {id:'config',file:'sheet-config.js',layer:'sync',x:620,y:30,title:'sheet-config.js',sub:'window.SHEET_CONFIG',
+  role:'spreadsheetId + webAppUrl (/exec). URL công khai: ai có URL đều đọc/sửa được.',fns:[['SHEET_CONFIG',3,'']]},
+ {id:'schema',file:'sheet-schema.js',layer:'sync',x:620,y:120,title:'sheet-schema.js',sub:'window.SheetSchema',
+  role:'Sơ đồ 7 tab, chuyển state ↔ ma trận Sheet.',
+  fns:[['dataColumns / columns',8,'Tên cột; columns thêm STT'],['day',21,'ISO → YYYY-MM-DD'],['rowsFor',32,'state → dòng mỗi tab'],
+   ['matrixFor',41,'rowsFor + tiêu đề + STT'],['parse',42,'Ma trận → state, kiểm tra tiêu đề/ID/khóa ngoại'],['mergeLocal',68,'Ghép tab chưa đồng bộ vào dữ liệu Sheet']]},
+ {id:'sync',file:'sheet-sync.js',layer:'sync',x:620,y:250,title:'sheet-sync.js',sub:'class SheetStore',
+  role:'Đồng bộ ẩn danh: JSONP để đọc, POST no-cors để ghi, đọc lại để xác nhận.',
+  fns:[['fingerprint',7,'JSON của rowsFor một tab'],['saveQueue',19,'Lưu pending/revisions/sent'],['configured',23,'Kiểm tra URL /exec'],
+   ['fetchSnapshot',24,'JSONP GET, timeout 20 s'],['snapshot',37,'fetch + parse'],['connect',45,'Lần tải đầu'],['queue',57,'Đưa tab vào hàng đợi, hẹn flush 450 ms'],
+   ['postChanges',65,'POST {changes, expected}'],['snapshotRows / confirm',71,'Chụp chuỗi lúc gửi, xác nhận sau khi đọc lại'],
+   ['flush',73,'Vòng đồng bộ chính, phát hiện xung đột'],['overwrite',103,'Ghi cả 7 tab']]},
+ {id:'gas',file:'apps-script/Code.gs',layer:'ext',x:620,y:400,title:'apps-script/Code.gs',sub:'Web App chạy quyền chủ Sheet',
+  role:'Dán vào Apps Script, triển khai Web App "Bất kỳ ai". Sửa xong phải tạo phiên bản triển khai mới.',
+  fns:[['COLUMNS / BOOLEAN_COLS / NUMBER_COLS',7,'Phải khớp sheet-schema.js'],['output_',22,'JSON hoặc JSONP'],['matrix_ / value_',46,'Đọc tab, chuẩn hóa ô'],
+   ['revision_',62,'SHA-256 dữ liệu tab'],['snapshot_',67,'Đọc 7 tab có khóa'],['doGet',82,'Trả snapshot'],['validateRows_',88,'Giới hạn dòng/ô, chặn công thức "="'],['doPost',107,'Kiểm tra revision rồi ghi']]},
+ {id:'sheet',file:'',layer:'ext',x:620,y:510,title:'Google Sheets',sub:'7 tab dữ liệu',
+  role:'Nguồn dữ liệu chính. Xem tab "Dữ liệu 7 tab".',fns:[]},
+ {id:'tests',file:'tests/',layer:'test',x:40,y:400,title:'tests/*.cjs',sub:'npm test · node --test',
+  role:'Kiểm thử Node, không cần cài gói. CI: .github/workflows/test.yml.',
+  fns:[['schema-test.cjs',1,'→ sheet-schema.js'],['store-test.cjs',1,'→ sheet-sync.js (vm, fetch giả)'],['apps-script-test.cjs',1,'→ Code.gs (SpreadsheetApp giả)'],
+   ['stats-test.cjs',1,'→ stats.js'],['charts-test.cjs',1,'→ charts.js'],['xlsx-test.cjs',1,'→ xlsx.js'],['render-test.cjs',1,'→ toàn bộ script với DOM giả']]},
+ {id:'ci',file:'.github/workflows/test.yml',layer:'test',x:40,y:510,title:'GitHub Actions',sub:'chạy npm test mỗi lần push',role:'Workflow CI.',fns:[]}
+];
+const EDGES=[
+ ['html','css','nạp'],['html','app','nạp'],['app','stats','tính'],['app','charts','vẽ','left'],['app','xlsx','xuất/nhập','left'],
+ ['app','schema','rowsFor/mergeLocal'],['app','sync','SheetStore'],['sync','schema','parse'],['sync','config','URL'],
+ ['sync','gas','GET/POST'],['gas','sheet','đọc/ghi'],['tests','app',''],['tests','stats',''],['tests','charts',''],['tests','xlsx',''],
+ ['tests','schema',''],['tests','sync',''],['tests','gas',''],['ci','tests','chạy']
+];
+const W=230,H=62;
+const byId=Object.fromEntries(NODES.map(n=>[n.id,n]));
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const svg=document.getElementById('graph'),NS='http://www.w3.org/2000/svg';
+function el(tag,attrs,parent){const x=document.createElementNS(NS,tag);for(const k in attrs)x.setAttribute(k,attrs[k]);parent&&parent.append(x);return x}
+el('defs',{},svg).innerHTML='<marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="currentColor" style="color:var(--muted)"/></marker>';
+const gE=el('g',{},svg),gN=el('g',{},svg);
+function anchor(a,b){
+  const ax=a.x+W/2,ay=a.y+H/2,bx=b.x+W/2,by=b.y+H/2;
+  if(Math.abs(ax-bx)>W*0.6){const s=bx>ax?1:-1;return [a.x+(s>0?W:0),ay,b.x+(s>0?0:W),by]}
+  const s=by>ay?1:-1;return [ax,a.y+(s>0?H:0),bx,b.y+(s>0?0:H)];
+}
+const edgeEls=EDGES.map(([f,t,label,route])=>{
+  if(route==='left'){const a=byId[f],b=byId[t],x1=a.x+24,y1=a.y+H,x2=b.x,y2=b.y+H/2,cx=a.x-28;
+    const p=el('path',{class:'edge',d:`M${x1},${y1} C${x1},${y1+40} ${cx},${y1+40} ${cx},${(y1+y2)/2} S${cx},${y2} ${x2},${y2}`,'marker-end':'url(#arr)'},gE);
+    const t2=el('text',{class:'edge-label',x:cx-4,y:y2-6,'text-anchor':'end'},gE);t2.textContent=label;return {f,t,p}}
+  const [x1,y1,x2,y2]=anchor(byId[f],byId[t]);
+  const mx=(x1+x2)/2,my=(y1+y2)/2;
+  const p=el('path',{class:'edge',d:Math.abs(x1-x2)>Math.abs(y1-y2)?`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`:`M${x1},${y1} C${x1},${my} ${x2},${my} ${x2},${y2}`,'marker-end':'url(#arr)'},gE);
+  let t2=null;if(label&&f!=='tests'){t2=el('text',{class:'edge-label',x:mx+4,y:my-4},gE);t2.textContent=label}
+  return {f,t,p};
+});
+const nodeEls={};
+for(const n of NODES){
+  const g=el('g',{class:`node l-${n.layer}`,tabindex:0,role:'button','aria-label':`${n.title}: ${n.sub}`,transform:`translate(${n.x},${n.y})`},gN);
+  el('rect',{width:W,height:H,rx:12},g);
+  const t=el('text',{x:14,y:26,'font-weight':800},g);t.textContent=n.title;
+  const s=el('text',{x:14,y:46,class:'sub'},g);s.textContent=n.sub;
+  g.addEventListener('click',()=>select(n.id));
+  g.addEventListener('keydown',ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();select(n.id)}});
+  nodeEls[n.id]=g;
+}
+const detail=document.getElementById('detail');
+let query='';
+const hl=s=>{const t=esc(s);if(!query)return t;const i=t.toLowerCase().indexOf(esc(query).toLowerCase());return i<0?t:t.slice(0,i)+'<mark>'+t.slice(i,i+esc(query).length)+'</mark>'+t.slice(i+esc(query).length)};
+function select(id){
+  const n=byId[id];
+  Object.values(nodeEls).forEach(g=>g.classList.remove('sel'));nodeEls[id].classList.add('sel');
+  edgeEls.forEach(e=>e.p.classList.toggle('on',e.f===id||e.t===id));
+  const uses=EDGES.filter(e=>e[0]===id).map(e=>e[1]),usedBy=EDGES.filter(e=>e[1]===id).map(e=>e[0]);
+  const chip=x=>`<button class="chip" data-go="${x}">${esc(byId[x].title)}</button>`;
+  detail.innerHTML=`<h2>${esc(n.title)}</h2><p class="note" style="margin:0">${n.file?`<code>${esc(n.file)}</code> · `:''}${esc(n.sub)}</p><p>${esc(n.role)}</p>
+   ${uses.length?`<h3>Dùng tới</h3><div class="chips">${uses.map(chip).join('')}</div>`:''}
+   ${usedBy.length?`<h3>Được dùng bởi</h3><div class="chips">${usedBy.map(chip).join('')}</div>`:''}
+   ${n.fns.length?`<h3>Hàm / mục chính</h3><ul class="fns">${n.fns.map(([f,l,d])=>`<li><code>${hl(f)}</code><span class="loc">${esc((n.file||'').replace(/\/$/,''))}${n.file&&!n.file.endsWith('/')?':'+l:''}</span>${d?`<div class="note">${hl(d)}</div>`:''}</li>`).join('')}</ul>`:''}`;
+}
+detail.addEventListener('click',ev=>{const b=ev.target.closest('[data-go]');if(b){select(b.dataset.go);nodeEls[b.dataset.go].focus()}});
+
+const TABS_DATA=[
+ ['Cài đặt','Khóa, Giá trị','state.meta: bride, groom, weddingDate, venue, tableSize, budgetTarget'],
+ ['Lịch trình','ID, Ngày, Bắt đầu, Kết thúc, Sự kiện, Loại, Địa điểm, Phụ trách, Trạng thái, Ghi chú, Mốc chính','state.schedule[] · Mốc chính = checkbox'],
+ ['Checklist','ID, ID sự kiện, Việc cần làm, Hoàn thành','state.schedule[].tasks[] · ID sự kiện → Lịch trình.ID'],
+ ['Công việc','ID, Công việc, Danh mục, Ưu tiên, Hạn, Phụ trách, Trạng thái, Ghi chú, Nguồn','state.todos[]'],
+ ['Nhóm khách','ID, Tên nhóm, Thứ tự','state.guestGroups[] · Thứ tự là số'],
+ ['Khách mời','ID, ID nhóm, Họ tên, Số điện thoại, Người đi cùng, Xác nhận, Đã đến, Bàn, Đã gửi thiệp, Ghi chú','state.guestGroups[].guests[] · ID nhóm → Nhóm khách.ID · SĐT ghi dạng văn bản'],
+ ['Ngân sách','ID, Khoản chi, Danh mục, Dự trù (VND), Thực tế (VND), Đã thanh toán (VND), Nhà cung cấp, Hạn, Ghi chú','state.budget[] · ô tiền trống = chưa có']
+];
+document.getElementById('datacards').innerHTML=TABS_DATA.map(([n,c,s])=>`<div class="card" data-search="${esc((n+' '+c+' '+s).toLowerCase())}"><h2>${esc(n)}<span class="note">${c.split(',').length+1} cột</span></h2><p class="note" style="margin:0 0 6px">STT, ${esc(c)}</p><p style="margin:0">${esc(s)}</p></div>`).join('');
+
+const ACTIONS=[
+ ['tab','đổi view.tab → render()','Lưu tab vào wedding-planner-view-v1'],['wedding-info','openWeddingInfo() → applyWeddingInfo()','Sửa tên, ngày cưới'],
+ ['settings','openSettings()',''],['retry-sheet','sheetStore.flush() hoặc startSheet()',''],['reload-sheet','reloadSheet()','Tải từ Sheets'],
+ ['upload-sheet','uploadSheet() → sheetStore.overwrite()','Ghi dữ liệu máy lên Sheets'],['budget-target','openBudgetTarget()','Mục tiêu ngân sách (meta.budgetTarget)'],
+ ['new-schedule / edit-schedule','openSchedule(id)',''],['delete-schedule','lọc state.schedule → update()','Có hỏi xác nhận'],['complete-schedule','đảo status planned/done → update()',''],
+ ['select-schedule-day','view.scheduleDate → render()',''],
+ ['new-todo / edit-todo','openTodo(id)',''],['toggle-todo / progress-todo / complete-todo','đổi status → update()',''],['delete-todo','lọc state.todos → update()',''],
+ ['new-budget / edit-budget','openBudget(id)',''],['delete-budget','lọc state.budget → update()',''],
+ ['new-group','openNewGroup()',''],['delete-group / move-group','sửa state.guestGroups → update()','Kéo thả nhóm: dragstart/drop (app.js:633)'],
+ ['quick-guest-button','doQuick(groupId) → parseGuestLine()','Thêm nhanh một khách'],['edit-guest','openGuest(groupId, id)',''],['delete-guest','→ update()',''],
+ ['checkin-guest','tăng checkedCount → update()','Không cho khi rsvp = no'],['toggle-invited / invite-group','đổi invited → update()','Theo dõi thiệp'],
+ ['bulk-guests','openBulkGuests()','Dán nhiều dòng'],['guest-mode','view.guestMode → render()','Danh sách / sơ đồ bàn'],
+ ['seed-schedule / seed-todo / seed-todo-extended / seed-budget','seedSchedule() … seedBudget()','Dữ liệu mẫu'],
+ ['export-json / import-json','exportJSON() / openImportJSON()','Sao lưu'],['export-guests-xlsx','exportXLSX(guestRows())','xlsx.js excelBlob'],
+ ['import-excel','openImportExcel() → parseXLSX/readCSV → importGuestRows()',''],
+ ['export-schedule-csv / export-todo-csv / export-budget-csv','exportXLSX(scheduleRows/todoRows/budgetRows())','Tên "csv" nhưng xuất .xlsx'],
+ ['export-tables-csv','exportCSV(tableRows())','Sơ đồ bàn .csv'],['reset-data','defaultState() → update()','Có hỏi xác nhận'],['close-modal','closeModal()','']
+];
+document.querySelector('#acttable tbody').innerHTML=ACTIONS.map(([a,f,n])=>`<tr data-search="${esc((a+' '+f+' '+n).toLowerCase())}"><td class="mono">${esc(a)}</td><td class="mono">${esc(f)}</td><td>${esc(n)}</td></tr>`).join('');
+
+// Tìm kiếm
+const results=document.getElementById('results');
+document.getElementById('q').addEventListener('input',ev=>{
+  query=ev.target.value.trim();const q=query.toLowerCase();
+  let hits=0;
+  for(const n of NODES){
+    const text=[n.title,n.file,n.sub,n.role,...n.fns.flat()].join(' ').toLowerCase();
+    const hit=!!q&&text.includes(q);hits+=hit;
+    nodeEls[n.id].classList.toggle('hit',hit);nodeEls[n.id].classList.toggle('dim',!!q&&!hit);
+  }
+  document.querySelectorAll('[data-search]').forEach(x=>{const ok=!q||x.dataset.search.includes(q);x.classList.toggle('hide',!ok);if(x.matches('.card'))x.hidden=!ok});
+  results.textContent=q?`${hits} tệp khớp "${query}". Bảng ở tab Dữ liệu và Thao tác UI cũng được lọc.`:'';
+  const sel=document.querySelector('.node.sel');if(sel)select(NODES.find(n=>nodeEls[n.id]===sel).id);
+});
+
+// Tab
+const tabs=[...document.querySelectorAll('[role=tab]')];
+function show(t){tabs.forEach(x=>{const on=x===t;x.setAttribute('aria-selected',on);x.tabIndex=on?0:-1;document.getElementById(x.getAttribute('aria-controls')).hidden=!on})}
+tabs.forEach((t,i)=>{t.addEventListener('click',()=>show(t));t.addEventListener('keydown',ev=>{const d=ev.key==='ArrowRight'?1:ev.key==='ArrowLeft'?-1:0;if(d){const n=tabs[(i+d+tabs.length)%tabs.length];show(n);n.focus()}})});
+select('app');
+</script>
+</body>
+</html>

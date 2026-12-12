@@ -26,6 +26,7 @@ Màu của thẻ số liệu, thẻ thống kê và nhãn trạng thái đi theo
 | `sheet-schema.js`, `sheet-sync.js`, `sheet-config.js` | Sơ đồ dữ liệu và đồng bộ Google Sheets |
 | `apps-script/Code.gs` | Mã dán vào Apps Script |
 | `tests/` | Kiểm thử Node.js, chạy bằng `npm test` (không cần cài gói) |
+| `docs/project-graph.html` | Graph tra cứu: phụ thuộc giữa tệp, hàm kèm số dòng, luồng đồng bộ, 7 tab dữ liệu, thao tác UI → hàm (mở trực tiếp bằng trình duyệt) |
 
 Mục tiêu ngân sách được lưu trong tab `Cài đặt` của Sheet (khóa `budgetTarget`), không đổi cấu trúc các tab; không cần cập nhật Apps Script cho tính năng này. `.github/workflows/test.yml` tự chạy `npm test` mỗi khi đẩy mã lên GitHub (token đẩy mã cần quyền **Workflows: Read and write** để cập nhật tệp này).
 
