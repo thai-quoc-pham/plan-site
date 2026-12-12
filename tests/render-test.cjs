@@ -16,7 +16,7 @@ function boot(saved,extra={},opts={}){
     vm.runInContext(fs.readFileSync(path.join(root,f),'utf8'),win,{filename:f});
   }
   return {html:()=>els['#app'].innerHTML,modal:()=>els['#modal-root'].innerHTML,toast:()=>els['#toast-root'].innerHTML,store,writes,win,
-    fire:(type,ev={})=>{for(const h of winHandlers[type]||[])h(ev)},has:type=>!!winHandlers[type]?.length,
+    fire:(type,ev={})=>{for(const h of winHandlers[type]||[])h(ev)},fireDoc:(type,ev={})=>{for(const h of handlers[type]||[])h(ev)},has:type=>!!winHandlers[type]?.length,
     change:(filter,value)=>{for(const h of handlers.change)h({target:{matches:q=>q==='[data-filter]',dataset:{filter},value}})},
     click:(action,dataset={})=>{const el={dataset:{action,...dataset},type:'button'};for(const h of handlers.click)h({target:{closest:()=>el,matches:()=>false}})}};
 }
@@ -229,6 +229,44 @@ const fakeFetch=async()=>({ok:true,json:async()=>({ok:true,matrices:Schema.matri
     assert.equal(sheet.todos.find(x=>x.id==='t1').status,'done');assert.ok(sheet.todos.some(x=>x.id==='t2'));
     assert.deepEqual(JSON.parse(app.store[KEY]).todos.map(x=>x.id).sort(),['t1','t2']);
     assert.deepEqual(JSON.parse(app.store[QKEY]).pending,[]);
+  }
+  // Lần tải Sheet đầu tiên thất bại: có mạng lại hoặc quay lại trang thì tự tải lại, không chồng hai lần tải
+  {
+    const tick=()=>new Promise(r=>setImmediate(r));
+    let gets=0,fail=true;
+    const fetch=async(url,o)=>{if(o.method==='GET')gets++;if(fail)throw new TypeError('Failed to fetch');return{ok:true,json:async()=>({ok:true,matrices:Schema.matrixFor(remoteState),revisions})}};
+    app=boot(t9,{'wedding-planner-anonymous-sync-v1':'1'},{webAppUrl:FAKE,fetch});
+    for(let i=0;i<5;i++)await tick();
+    assert.equal(gets,1);assert.equal(JSON.parse(app.store[KEY]).meta.bride,'A','chưa tải được Sheet');
+    fail=false;app.fire('online');app.fire('online');
+    for(let i=0;i<5;i++)await tick();
+    assert.equal(gets,2,'có mạng lại: tải lại đúng một lần');
+    assert.equal(JSON.parse(app.store[KEY]).meta.bride,'Cô dâu trên Sheet');
+    app.fire('online');for(let i=0;i<5;i++)await tick();
+    assert.equal(gets,2,'đã tải được: chỉ thử gửi hàng đợi, không tải lại');
+    gets=0;fail=true;
+    app=boot(t9,{'wedding-planner-anonymous-sync-v1':'1'},{webAppUrl:FAKE,fetch});
+    for(let i=0;i<5;i++)await tick();
+    fail=false;app.win.document.visibilityState='visible';app.fireDoc('visibilitychange');
+    for(let i=0;i<5;i++)await tick();
+    assert.equal(gets,2,'quay lại trang: tải lại');assert.equal(JSON.parse(app.store[KEY]).meta.bride,'Cô dâu trên Sheet');
+  }
+  // Bộ nhớ đầy khi lưu: bỏ bớt bản sao cũ nhất rồi lưu lại; bỏ hết vẫn không vừa thì báo như cũ
+  {
+    const BKEY='wedding-planner-backups-v1',quota=()=>Object.assign(new Error('full'),{name:'QuotaExceededError'});
+    const three=JSON.stringify(['r2','r1','r0'].map((reason,i)=>({at:i,reason,state:base()})));
+    app=boot(tst2,{[BKEY]:three});
+    const ls=app.win.localStorage,set=ls.setItem,toasts=[];
+    let shown='';Object.defineProperty(app.win.document.querySelector('#toast-root'),'innerHTML',{get:()=>shown,set:v=>{shown=v;toasts.push(v)}});
+    ls.setItem=(k,v)=>{if(k===KEY&&JSON.parse(app.store[BKEY]||'[]').length>1)throw quota();set(k,v)};
+    app.click('complete-todo',{id:'t1'});
+    assert.equal(JSON.parse(app.store[KEY]).todos[0].status,'done');
+    assert.deepEqual(JSON.parse(app.store[BKEY]).map(b=>b.reason),['r2'],'bỏ bản cũ nhất đến khi vừa');
+    assert.ok(!toasts.some(t=>/bộ nhớ/.test(t)),toasts.join(' | '));
+    ls.setItem=(k,v)=>{if(k===KEY)throw quota();set(k,v)};
+    app.click('complete-todo',{id:'t1'});
+    assert.ok(toasts.some(t=>/bộ nhớ trình duyệt đã đầy/.test(t)),toasts.join(' | '));
+    assert.deepEqual(JSON.parse(app.store[BKEY]).map(b=>b.reason),['r2'],'không giúp được thì giữ lại bản sao');
   }
   console.log('PASS: dựng giao diện ngày cưới trống, ngân sách, khách mời, nút hoàn thành To-do, nhớ tab khi tải lại, nhiều tab, bản sao trên máy, cảnh báo rời trang');
 })().catch(err=>{console.error(err);process.exit(1)});

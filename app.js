@@ -199,7 +199,8 @@ const makeStore=()=>new SheetStore(setSyncStatus,()=>state,{onMerge});
 let sheetStore=makeStore();
 let previousRows=SheetSchema.rowsFor(state);
 const localStatus=()=>setSyncStatus(sheetStore.configured()?'✓ Đã lưu trên máy · Chờ tải Sheets':'Chỉ lưu trên máy · Chưa triển khai Apps Script',!sheetStore.configured());
-const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(state));if(syncRole==='follower')showFollowerStatus();else if(!sheetStore.connected)localStatus()}catch(err){toast('Không lưu được dữ liệu: bộ nhớ trình duyệt đã đầy hoặc bị chặn.',true)}};
+/* Đầy bộ nhớ: bỏ bớt bản sao trên máy cũ nhất rồi lưu lại, trước khi báo lỗi. */
+const persist=()=>{const save=()=>localStorage.setItem(KEY,JSON.stringify(state));try{try{save()}catch(err){if(!LocalBackups.isQuota(err)||!LocalBackups.makeRoom(localStorage,save))throw err}if(syncRole==='follower')showFollowerStatus();else if(!sheetStore.connected)localStatus()}catch(err){toast('Không lưu được dữ liệu: bộ nhớ trình duyệt đã đầy hoặc bị chặn.',true)}};
 const changedTabs=()=>{const rows=SheetSchema.rowsFor(state),changed=SheetSchema.names.filter(name=>JSON.stringify(rows[name])!==JSON.stringify(previousRows[name]));previousRows=rows;return changed};
 const update=(sync=true)=>{const changed=changedTabs();if(sync&&changed.length)localChangedSinceBoot=true;persist();render();if(!sync||!changed.length)return;if(syncRole==='leader')sheetStore.queue(changed);else if(syncRole==='waiting')changed.forEach(name=>waitingTabs.add(name))};
 const findById=(list,target)=>list.find(i=>i.id===target);
@@ -542,8 +543,14 @@ function doQuick(groupId){
  g.guests.push(person);update();const again=$(`input[data-action="quick-guest"][data-group="${CSS.escape(groupId)}"]`);again?.focus();toast(`Đã thêm ${person.name}.`);
 }
 function removePrompt(thing){return window.confirm(`Bạn chắc chắn muốn xóa ${thing}? Hành động không thể hoàn tác (trừ khi đã sao lưu JSON).`)}
-async function startSheet(){
- if(syncRole!=='leader'){followerToast();return}
+/* Một lần tải Sheet tại một thời điểm: gọi lại trong lúc đang tải (có mạng lại, quay lại trang, bấm Thử lại) dùng chung lần đang chạy. */
+let sheetLoading=null;
+function startSheet(){
+ if(syncRole!=='leader'){followerToast();return Promise.resolve()}
+ if(!sheetLoading)sheetLoading=loadSheet().finally(()=>{sheetLoading=null});
+ return sheetLoading;
+}
+async function loadSheet(){
  if(!sheetStore.configured()){setSyncStatus('Chỉ lưu trên máy · Chưa triển khai Apps Script',true);return}
  const app=$('#app');app.inert=true;
  try{
@@ -677,8 +684,10 @@ window.addEventListener('storage',ev=>{
 });
 window.addEventListener('beforeunload',ev=>{if(syncRole==='leader'&&sheetStore.configured()&&sheetStore.dirty.size){ev.preventDefault();ev.returnValue=''}});
 window.addEventListener('pagehide',()=>{if(syncRole==='leader')sheetStore.flushOnExit()});
-window.addEventListener('online',()=>{if(syncRole==='leader')sheetStore.retryNow()});
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&syncRole==='leader')sheetStore.retryNow()});
+/* Có mạng lại hoặc quay lại trang: đã tải Sheet thì gửi ngay hàng đợi; lần tải đầu thất bại thì tải lại. */
+const resumeSync=()=>{if(syncRole!=='leader')return;if(sheetStore.connected)sheetStore.retryNow();else if(sheetStore.configured())startSheet()};
+window.addEventListener('online',resumeSync);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')resumeSync()});
 const becomeLeader=()=>{
  // Đọc lại hàng đợi tab ghi trước đã lưu (gồm cả thay đổi của tab phụ chưa gửi); chỉ thêm tab sửa lúc chưa biết vai trò.
  const wasFollower=syncRole==='follower';syncRole='leader';sheetStore=makeStore();

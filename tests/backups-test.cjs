@@ -58,4 +58,21 @@ test('một bản cũng không vừa: bỏ qua im lặng', () => {
   assert.doesNotThrow(()=>backups.add(storage,{x:1},'too-big'));
 });
 
+test('makeRoom: bỏ bản cũ nhất đến khi lưu được; bỏ hết vẫn không được thì trả false', () => {
+  const storage=memoryStorage();
+  for(let i=0;i<3;i++)backups.add(storage,{n:i},`r${i}`);
+  let tries=0;
+  assert.equal(backups.makeRoom(storage,()=>{if(backups.list(storage).length>1){tries++;const e=new Error('q');e.name='QuotaExceededError';throw e}}),true);
+  assert.deepEqual(backups.list(storage).map(b=>b.reason),['r2']);assert.equal(tries,1);
+  backups.add(storage,{n:3},'r3');
+  let seen=[];
+  assert.equal(backups.makeRoom(storage,()=>{seen.push(backups.list(storage).length);const e=new Error('q');e.name='QuotaExceededError';throw e}),false);
+  assert.deepEqual(seen,[1,0],'bỏ dần đến hết');
+  assert.deepEqual(backups.list(storage).map(b=>b.reason),['r3','r2'],'bỏ hết vẫn không được: trả lại bản sao như cũ');
+  seen=[];
+  assert.equal(backups.makeRoom(storage,()=>{seen.push(1);throw new Error('khác')}),false,'lỗi không phải đầy bộ nhớ: dừng');
+  assert.deepEqual(seen,[1]);assert.equal(backups.list(storage).length,2);
+  assert.equal(backups.makeRoom(memoryStorage(),()=>{}),false,'không có bản sao để bỏ');
+});
+
 console.log('PASS: bản sao dữ liệu trên máy (LocalBackups)');

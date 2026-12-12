@@ -35,5 +35,24 @@
     }
   };
   const list = storage => read(storage);
-  return {add, list, KEY, MAX};
+  // Dữ liệu chính không lưu được vì đầy bộ nhớ: bỏ dần bản sao cũ nhất (có thể đến hết) và thử lưu lại sau mỗi lần bỏ.
+  // Trả về true nếu save() thành công. Dữ liệu đang dùng quan trọng hơn bản sao cũ; bỏ hết vẫn không lưu được thì
+  // trả lại các bản sao như cũ (bỏ đi cũng không giúp gì).
+  const makeRoom = (storage, save) => {
+    const original = storage.getItem(KEY);
+    let next = read(storage), done = false;
+    while (next.length && !done) {
+      next = next.slice(0, -1);
+      try {
+        if (next.length || !storage.removeItem) storage.setItem(KEY, JSON.stringify(next)); else storage.removeItem(KEY);
+        save();
+        return true;
+      } catch (error) {
+        done = !isQuota(error);
+      }
+    }
+    try { if (original != null) storage.setItem(KEY, original); } catch (error) {}
+    return false;
+  };
+  return {add, list, makeRoom, isQuota, KEY, MAX};
 });
