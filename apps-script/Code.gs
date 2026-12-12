@@ -19,16 +19,6 @@ const HEADERS = Object.fromEntries(NAMES.map(name => [name, ['STT'].concat(COLUM
   // Mọi cột khác được ghi dạng văn bản, để Sheets không đổi "0901234567" thành 901234567 hay tự đổi chuỗi ngày.
   const NUMBER_COLS = {'Nhóm khách':[3],'Khách mời':[5,7],'Ngân sách':[4,5,6]};
 
-  // Mật khẩu nằm trong Project Settings → Script Properties, khóa WEB_PASSWORD (không nằm trong mã).
-  function authorize_(key) {
-    const expected = String(PropertiesService.getScriptProperties().getProperty('WEB_PASSWORD') || '');
-    if (expected.length < 8) throw new Error('Chưa đặt mật khẩu WEB_PASSWORD trong Script Properties (tối thiểu 8 ký tự).');
-    const given = String(key || '');
-    let diff = given.length ^ expected.length;
-    for (let i = 0; i < expected.length; i++) diff |= (given.charCodeAt(i) || 0) ^ expected.charCodeAt(i);
-    if (diff !== 0) { Utilities.sleep(1000); throw new Error('AUTH: Sai mật khẩu.'); }
-  }
-
   function output_(value, callback) {
     const json = JSON.stringify(value);
     if (callback) {
@@ -91,7 +81,7 @@ function dataRows_(matrix) {
 
   function doGet(e) {
     const callback = String((e && e.parameter && e.parameter.callback) || '');
-    try { authorize_(e && e.parameter && e.parameter.key); return output_(snapshot_(), callback); }
+    try { return output_(snapshot_(), callback); }
     catch (error) { return output_({ok:false,error:String(error.message || error)}, callback); }
   }
 
@@ -120,7 +110,6 @@ function dataRows_(matrix) {
       const body = String((e && e.postData && e.postData.contents) || '');
       if (body.length > 600000) throw new Error('Yêu cầu quá lớn.');
       const request = JSON.parse(body);
-      authorize_(request.key);
       const changes = request.changes || {};
       const names = Object.keys(changes);
       if (!names.length || names.some(name => !NAMES.includes(name))) throw new Error('Tên tab không hợp lệ.');

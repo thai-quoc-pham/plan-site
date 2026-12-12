@@ -3,7 +3,7 @@
   'use strict';
   const schema = root.SheetSchema;
   const config = root.SHEET_CONFIG;
-  const QUEUE_KEY='wedding-planner-sheet-pending-v1',PASS_KEY='wedding-planner-sheet-key-v1';
+  const QUEUE_KEY='wedding-planner-sheet-pending-v1';
   const fingerprint = (state, name) => JSON.stringify(schema.rowsFor(state)[name]);
   const endpoint = () => String(config.webAppUrl || '').trim();
   class SheetStore {
@@ -20,16 +20,6 @@
       for(const name of Object.keys(this.sent))if(!this.dirty.has(name))delete this.sent[name];
       try{root.localStorage?.setItem(QUEUE_KEY,JSON.stringify({pending:[...this.dirty],revisions:this.revisions,sent:this.sent}))}catch{}
     }
-    key(){try{return root.localStorage?.getItem(PASS_KEY)||''}catch{return ''}}
-    setKey(value){try{value?root.localStorage?.setItem(PASS_KEY,value):root.localStorage?.removeItem(PASS_KEY)}catch{}}
-    // Link riêng dạng https://.../#k=MẬT_KHẨU: lưu vào trình duyệt, phần sau # không gửi lên máy chủ.
-    adoptKeyFromHash(hash){
-      const match=/(?:^#|&)k=([^&]*)/.exec(String(hash||''));
-      if(!match)return false;
-      let value='';try{value=decodeURIComponent(match[1]).trim()}catch{return false}
-      if(!value)return false;
-      this.setKey(value);return true;
-    }
     configured(){return /^https:\/\/script\.google\.com\/macros\/s\/[^/?#]+\/exec$/.test(endpoint())}
     async fetchSnapshot(){
       if(!this.configured())throw Error('Chưa cấu hình URL Apps Script trong sheet-config.js.');
@@ -39,7 +29,7 @@
         const finish=(error,value)=>{if(done)return;done=true;clearTimeout(timer);script.remove();delete root[callback];error?reject(error):resolve(value)};
         root[callback]=value=>finish(null,value);
         script.onerror=()=>finish(Error('Không tải được dữ liệu từ Apps Script. Kiểm tra URL triển khai và quyền truy cập.'));
-        script.src=endpoint()+'?callback='+callback+'&key='+encodeURIComponent(this.key())+'&nonce='+Date.now()+'-'+Math.random().toString(36).slice(2);
+        script.src=endpoint()+'?callback='+callback+'&nonce='+Date.now()+'-'+Math.random().toString(36).slice(2);
         const timer=setTimeout(()=>finish(Error('Hết thời gian chờ Apps Script.')),20000);
         document.head.append(script);
       });
@@ -47,7 +37,6 @@
     async snapshot(fallback){
       const result=await this.fetchSnapshot();
       if(!result?.ok){
-        if(/^AUTH:/.test(result?.error||'')){this.setKey('');const e=Error('Sai mật khẩu. Hãy mở lại link riêng có mật khẩu.');e.auth=true;throw e}
         throw Error(result?.error||'Apps Script trả về lỗi.');
       }
       const state=schema.parse(result.matrices,fallback);
@@ -74,7 +63,7 @@
       this.status('Chưa đồng bộ lên Google Sheets');
     }
     async postChanges(changes,expected){
-      const response=await fetch(endpoint(),{method:'POST',mode:'no-cors',redirect:'follow',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({changes,expected,key:this.key()})});
+      const response=await fetch(endpoint(),{method:'POST',mode:'no-cors',redirect:'follow',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({changes,expected})});
       // Apps Script ContentService không trả CORS; xác nhận bằng lần đọc độc lập ngay sau POST.
       if(response.type!=='opaque'&&!response.ok)throw Error('Không gửi được dữ liệu tới Apps Script.');
     }

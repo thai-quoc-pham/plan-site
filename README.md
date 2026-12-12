@@ -29,17 +29,6 @@ Màu của thẻ số liệu, thẻ thống kê và nhãn trạng thái đi theo
 
 Mục tiêu ngân sách được lưu trong tab `Cài đặt` của Sheet (khóa `budgetTarget`), không đổi cấu trúc các tab; không cần cập nhật Apps Script cho tính năng này. `.github/workflows/test.yml` tự chạy `npm test` mỗi khi đẩy mã lên GitHub (token đẩy mã cần quyền **Workflows: Read and write** để cập nhật tệp này).
 
-## Đặt mật khẩu truy cập (bắt buộc)
-
-Apps Script từ chối mọi yêu cầu nếu chưa đặt mật khẩu. Mật khẩu không nằm trong mã GitHub.
-
-1. Trong Apps Script: **Project Settings (⚙) → Script Properties → Add script property**.
-2. Khóa `WEB_PASSWORD`, giá trị là mật khẩu tối thiểu 8 ký tự. Lưu.
-3. Dán lại [apps-script/Code.gs](./apps-script/Code.gs) và **Triển khai → Quản lý các bản triển khai → Chỉnh sửa → Phiên bản mới → Triển khai**.
-4. **Link riêng:** `https://<tài-khoản>.github.io/<repo>/#k=MẬT_KHẨU`. Lần đầu mở link này trên một thiết bị, website lưu mật khẩu vào trình duyệt, xóa nó khỏi thanh địa chỉ rồi tự đồng bộ. Các lần sau mở link thường (không có `#k=`) là vào luôn. Nếu mật khẩu có ký tự đặc biệt (`&`, `#`, `%`, khoảng trắng, chữ có dấu), hãy mã hóa bằng `encodeURIComponent` (hoặc dùng mật khẩu chỉ gồm chữ và số). Phần sau dấu `#` không được gửi lên máy chủ và không nằm trong repo; đừng đăng link riêng lên nơi công khai. Mở link thường trên thiết bị mới sẽ chỉ báo "Cần mở link riêng". Đổi mật khẩu bằng cách sửa Script Property rồi tạo link riêng mới; thiết bị cũ sẽ bị từ chối cho tới khi mở link mới.
-
-Mật khẩu đi kèm mỗi yêu cầu đọc dưới dạng tham số URL nên có thể xuất hiện trong nhật ký của Google. Đây là mức bảo vệ cho trang gia đình, không thay thế đăng nhập thật. Đừng dùng lại mật khẩu quan trọng.
-
 ## Thiết lập một lần bằng tài khoản sở hữu Sheet
 
 1. Mở file Google Sheets của bạn bằng tài khoản có quyền chỉnh sửa. Vào **Tiện ích mở rộng → Apps Script**. Xóa mã mẫu trong `Code.gs`, rồi dán toàn bộ nội dung tệp [apps-script/Code.gs](./apps-script/Code.gs). Lưu dự án.
@@ -62,7 +51,7 @@ Nếu sửa mã Apps Script sau khi triển khai, vào **Triển khai → Quản
 
 ## Quyền truy cập và dữ liệu cá nhân
 
-Chế độ **Bất kỳ ai**, chạy bằng quyền chủ Sheet, nghĩa là ai biết URL Apps Script **và mật khẩu `WEB_PASSWORD`** mới đọc/sửa được dữ liệu của bảy tab. URL nằm trong mã GitHub công khai và không phải khóa bí mật; mật khẩu mới là khóa. Không nhập thông tin riêng tư của khách nếu bạn không chấp nhận mức công khai này. Sao lưu Sheet hoặc xuất JSON định kỳ. Muốn hạn chế người sửa, cần thêm xác thực và máy chủ có kiểm soát quyền; GitHub Pages thuần tĩnh không thể giấu khóa ghi một cách an toàn.
+Chế độ **Bất kỳ ai**, chạy bằng quyền chủ Sheet, nghĩa là **ai biết URL Apps Script đều đọc/sửa được dữ liệu của bảy tab** (website không có mật khẩu). URL nằm trong mã GitHub công khai, nên coi như ai mở được website cũng sửa được dữ liệu. Không nhập thông tin riêng tư của khách nếu bạn không chấp nhận mức công khai này. Sao lưu Sheet hoặc xuất JSON định kỳ. Muốn hạn chế người sửa, cần thêm xác thực và máy chủ có kiểm soát quyền; GitHub Pages thuần tĩnh không thể giấu khóa ghi một cách an toàn.
 
 Mã Apps Script cố định ID Sheet, chỉ cho phép bảy tab, kiểm tra cấu trúc và giới hạn kích thước yêu cầu; những giới hạn này không ngăn người khác cố ý sửa hoặc xóa dữ liệu trong phạm vi đã mở công khai. Không đăng khóa dịch vụ, client secret hay access token vào GitHub.
 
