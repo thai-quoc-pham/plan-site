@@ -175,6 +175,13 @@ let state=(()=>{try{const v=localStorage.getItem(KEY);return v?normalizeState(JS
 const hadLocalData=!!localStorage.getItem(KEY);
 let localChangedSinceBoot=false;
 let view={tab:'schedule',scheduleSearch:'',scheduleDate:'all',todoSearch:'',todoStatus:'all',todoCategory:'all',budgetSearch:'',budgetCategory:'all',budgetStatus:'all',budgetSort:'default',guestSearch:'',guestStatus:'all',guestInvite:'all',guestSort:'default',guestMode:'list',menu:false};
+/* Nhớ tab đang xem (qua các lần mở web) và vị trí cuộn (khi tải lại trong cùng thẻ trình duyệt). */
+const VIEW_KEY='wedding-planner-view-v1',SCROLL_KEY='wedding-planner-scroll-v1',TABS=['schedule','todo','guests','budget'];
+try{const saved=localStorage.getItem(VIEW_KEY);if(TABS.includes(saved))view.tab=saved}catch{}
+let restoreScroll=(()=>{try{const y=Number(window.sessionStorage?.getItem(SCROLL_KEY));return y>0?y:null}catch{return null}})();
+try{if('scrollRestoration' in history)history.scrollRestoration='manual'}catch{}
+const applyScroll=()=>{if(restoreScroll!=null)window.scrollTo(0,restoreScroll)};
+window.addEventListener('pagehide',()=>{try{window.sessionStorage?.setItem(SCROLL_KEY,String(Math.round(window.scrollY||0)))}catch{}});
 let modal=null;let toastTimer=null;
 let syncStatus='✓ Đã lưu trên máy';
 const setSyncStatus=(message,error=false)=>{syncStatus=message;$$('[data-sync-status]').forEach(el=>{el.textContent=message;el.title=error?message:'';el.classList.toggle('sync-error',error)})};
@@ -208,7 +215,7 @@ function layout(body){
 }
 function empty(icon,title,description,action,label){return `<div class="empty">${ico(icon)}<h3>${title}</h3><p>${description}</p>${action?btn(ico('plus')+' '+label,action,'btn soft'):''}</div>`}
 function metric(label,number,sub,ic,tone='info'){return `<div class="metric tone-${tone}"><div class="metric-label">${ico(ic)}${label}</div><div class="metric-value">${number}</div><div class="metric-sub">${sub}</div></div>`}
-function render(){let html;switch(view.tab){case 'schedule':html=renderSchedule();break;case 'todo':html=renderTodos();break;case 'budget':html=renderBudget();break;case 'guests':html=renderGuests();break;default:html=renderSchedule()};layout(html)}
+function render(){let html;switch(view.tab){case 'schedule':html=renderSchedule();break;case 'todo':html=renderTodos();break;case 'budget':html=renderBudget();break;case 'guests':html=renderGuests();break;default:html=renderSchedule()};layout(html);try{localStorage.setItem(VIEW_KEY,TABS.includes(view.tab)?view.tab:'schedule')}catch{}}
 /* ---------------- Lịch trình ---------------- */
 function scheduleMetrics(){const all=state.schedule,done=all.filter(x=>x.status==='done').length,dates=new Set(all.map(x=>x.date).filter(Boolean));return {all,done,dates,upcoming:all.filter(x=>x.date>=today()&&x.status!=='done').length}}
 function renderSchedule(){
@@ -528,7 +535,7 @@ async function startSheet(){
   state=normalizeState(remote);view.scheduleDate=state.meta.weddingDate||'all';update(false);
   localChangedSinceBoot=false;localStorage.setItem(MIGRATION_KEY,'1');toast('Đã tải dữ liệu từ Google Sheets.');
  }catch(ex){setSyncStatus(ex.message||'Không thể tải Google Sheets.',true);toast(ex.message||'Không thể tải Google Sheets.',true)}
- finally{$('#app').inert=false}
+ finally{$('#app').inert=false;if(restoreScroll!=null&&Math.abs((window.scrollY||0)-scrolledTo)<2)applyScroll();restoreScroll=null}
 }
 async function reloadSheet(){
  try{
@@ -628,5 +635,5 @@ document.addEventListener('dragover',ev=>{if(dragging&&ev.target.closest('.guest
 document.addEventListener('drop',ev=>{const target=ev.target.closest('.guest-group')?.dataset.group;if(!target||!dragging||target===dragging)return;ev.preventDefault();const old=state.guestGroups.findIndex(g=>g.id===dragging),to=state.guestGroups.findIndex(g=>g.id===target);if(old<0||to<0)return;state.guestGroups.splice(to,0,...state.guestGroups.splice(old,1));dragging=null;update()});
 document.addEventListener('dragend',()=>dragging=null);
 /* Khởi động, ghi v2 để không nạp lại dữ liệu mẫu đã xóa khi tải lại. */
-render();persist();startSheet();
+render();applyScroll();const scrolledTo=window.scrollY||0;persist();startSheet();
 })();

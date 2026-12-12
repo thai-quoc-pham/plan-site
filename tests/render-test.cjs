@@ -2,10 +2,10 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const root=path.join(__dirname,'..');
-function boot(saved){
+function boot(saved,extra={}){
   const els={},handlers={};
   const mk=()=>({innerHTML:'',textContent:'',inert:false,dataset:{},style:{},classList:{add(){},remove(){},toggle(){}},addEventListener(){},append(){},remove(){},setAttribute(){},focus(){},closest(){return null},matches(){return false},querySelector(){return null},querySelectorAll(){return[]}});
-  const store=saved?{'wedding-planner-local-v1':JSON.stringify(saved)}:{};
+  const store={...(saved?{'wedding-planner-local-v1':JSON.stringify(saved)}:{}),...extra};
   const ls={getItem:k=>store[k]??null,setItem:(k,v)=>{store[k]=v},removeItem:k=>{delete store[k]}};
   const win={SHEET_CONFIG:{webAppUrl:''},localStorage:ls,addEventListener(){},location:{hash:'',pathname:'/',search:''},history:{replaceState(){}},confirm:()=>true,prompt:()=>null,scrollTo(){}};
   const doc={querySelector:s=>els[s]??=mk(),querySelectorAll:()=>[],addEventListener:(t,f)=>{(handlers[t]??=[]).push(f)},createElement:()=>mk(),head:mk(),body:mk(),documentElement:mk()};
@@ -95,4 +95,12 @@ assert.match(app.html(),/class="icon-btn small can-start" data-action="progress-
 app.click('progress-todo',{id:'t1'});assert.equal(todo(),'doing');                                       // đã xong -> làm lại
 assert.doesNotMatch(app.html(),/todo-completed/);
 
-console.log('PASS: dựng giao diện ngày cưới trống, ngân sách, khách mời, nút hoàn thành To-do');
+// 5) Nhớ tab đang xem khi tải lại trang
+app=boot(base());assert.match(app.html(),/nav-btn active" data-action="tab" data-key="schedule"/);
+app.click('tab',{key:'guests'});assert.equal(app.store['wedding-planner-view-v1'],'guests');
+app=boot(base(),{'wedding-planner-view-v1':'guests'});
+assert.match(app.html(),/nav-btn active" data-action="tab" data-key="guests"/);
+app=boot(base(),{'wedding-planner-view-v1':'khong-co'});                 // giá trị lạ: về Lịch trình
+assert.match(app.html(),/nav-btn active" data-action="tab" data-key="schedule"/);
+
+console.log('PASS: dựng giao diện ngày cưới trống, ngân sách, khách mời, nút hoàn thành To-do, nhớ tab khi tải lại');
