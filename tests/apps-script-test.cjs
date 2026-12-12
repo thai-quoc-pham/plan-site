@@ -10,9 +10,10 @@ const sheets=Object.fromEntries(schema.names.map(name=>[name,{
   getLastRow(){return data[name].length},
   getMaxRows(){return this.maxRows},
   insertRowsAfter(_,count){this.maxRows+=count},
-  formats:{},
+  formats:{},rangeListCalls:0,singleFormatCalls:0,
+  getRangeList(a1s){const sheet=this;return{setNumberFormat(format){sheet.rangeListCalls++;a1s.forEach(a1=>{const m=/^([A-Z])(\d+):([A-Z])(\d+)$/.exec(a1);assert.ok(m,'A1 không hợp lệ: '+a1);for(let i=+m[2];i<=+m[4];i++)for(let j=m[1].charCodeAt(0)-64;j<=m[3].charCodeAt(0)-64;j++)sheet.formats[i+','+j]=format});return this}}},
   getRange(row,col,height=1,width=1){const sheet=this;return{
-    setNumberFormat(format){for(let i=row;i<row+height;i++)for(let j=col;j<col+width;j++)sheet.formats[i+','+j]=format;return this},
+    setNumberFormat(format){sheet.singleFormatCalls++;for(let i=row;i<row+height;i++)for(let j=col;j<col+width;j++)sheet.formats[i+','+j]=format;return this},
     getValues(){return Array.from({length:height},(_,i)=>Array.from({length:width},(_,j)=>data[name][row-1+i]?.[col-1+j]??''))},
     clearContent(){for(let i=row-1;i<row-1+height;i++){data[name][i]??=[];for(let j=col-1;j<col-1+width;j++)data[name][i][j]=''}return this},
     insertCheckboxes(){return this},
@@ -41,10 +42,16 @@ const todo=['t1','Đặt thiệp','Thiệp & khách mời','normal','2027-03-01'
 const budget=['b1','Đặt cọc','Khác',1000,900,100,'','',''];
 let result=post({changes:{'Công việc':[todo],'Ngân sách':[budget]},expected:{'Công việc':first.revisions['Công việc'],'Ngân sách':first.revisions['Ngân sách']}});
 assert.equal(result.ok,true);
+assert.equal(result.revisions['Công việc'],get().revisions['Công việc']);
+assert.equal(result.matrices['Công việc'][1][2],'Đặt thiệp');assert.equal(Object.keys(result.matrices).length,2);
+assert.equal(sheets['Công việc'].rangeListCalls,1);assert.equal(sheets['Ngân sách'].rangeListCalls,1);
+assert.ok(schema.names.every(n=>sheets[n].singleFormatCalls===0));
 const second=get();assert.equal(second.matrices['Công việc'][1][2],'Đặt thiệp');assert.equal(second.matrices['Ngân sách'][1][4],1000);
 assert.equal(second.matrices['Công việc'][1][0],1);
 result=post({changes:{'Công việc':[[...todo.slice(0,1),'Bị ghi đè',...todo.slice(2)]]},expected:{'Công việc':first.revisions['Công việc']}});
 assert.equal(result.ok,false);assert.match(result.error,/đã thay đổi/);
+assert.deepEqual(result.conflict,['Công việc']);assert.equal(Object.keys(result.matrices).length,7);
+assert.equal(result.revisions['Công việc'],get().revisions['Công việc']);
 result=post({changes:{'Công việc':[[...todo.slice(0,1),'=IMPORTXML("x","y")',...todo.slice(2)]]},expected:{'Công việc':second.revisions['Công việc']}});
 assert.equal(result.ok,false);assert.match(result.error,/dấu =/);
 result=post({changes:{'Tab lạ':[]},expected:{}});assert.equal(result.ok,false);
