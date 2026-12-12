@@ -29,7 +29,17 @@ assert.equal(merged.guestGroups[0].guests[0].name,'An local');
 // cha mồ côi: nhóm g2 chỉ có ở remote nên được thêm lại từ remote dù chỉ gộp tab Khách mời
 const orphan=mergeState(state([]),remote,{},['Khách mời']);
 assert.deepEqual(orphan.guestGroups.map(g=>g.id),['g1','g2']);
-// cha nằm ở base (nơi khác đã xóa nhóm nhưng máy này còn khách sửa) cũng được dựng lại
+// không còn dòng con nào cần cha: không dựng lại nhóm chỉ vì nhóm có trong base
 const gone=mergeState(state([]),state([]),schema.rowsFor(remote),['Khách mời']);
 assert.deepEqual(gone.guestGroups,[]);
+// cha chỉ còn ở base: nơi khác xóa nhóm g1, máy này vẫn sửa khách p1 trong nhóm → gộp cả hai tab, nhóm được dựng lại từ base
+const deleted=state([]);
+const kept=mergeState(local,deleted,schema.rowsFor(baseState),['Nhóm khách','Khách mời']);
+assert.deepEqual(kept.guestGroups.map(g=>g.id),['g1']);
+assert.equal(kept.guestGroups[0].guests[0].name,'An local');
+// tab con và tab cha luôn đi cùng nhau, theo thứ tự names
+assert.deepEqual(schema.linked(['Khách mời']),['Nhóm khách','Khách mời']);
+assert.deepEqual(schema.linked(['Nhóm khách']),['Nhóm khách','Khách mời']);
+assert.deepEqual(schema.linked(['Checklist','Công việc']),['Lịch trình','Checklist','Công việc']);
+assert.deepEqual(schema.linked(['Cài đặt']),['Cài đặt']);assert.deepEqual(schema.linked([]),[]);
 console.log('PASS: gộp ba chiều theo ID dòng');

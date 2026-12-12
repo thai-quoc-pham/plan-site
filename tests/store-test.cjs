@@ -287,3 +287,140 @@ test('14. call: fetch CORS, text/plain, hết giờ 45 s; lỗi mạng/5xx là t
   fetchReply=()=>({ok:true,status:200,json:async()=>({ok:false,error:'Sheet đang được cập nhật, vui lòng thử lại.'})});
   await assert.rejects(s.snapshot(base()),e=>e.transient===true);
 });
+
+// ---- Sheet giả lưu ma trận thô như Google Sheets thật (không kiểm ID cha khi ghi), để thấy Sheet hỏng ----
+const clone=x=>JSON.parse(JSON.stringify(x));
+const guest=(id,name)=>({id,name,phone:'',plus:0,rsvp:'pending',checkedCount:0,table:'',invited:false,note:''});
+const event=(id,title,tasks=[])=>({id,date:'2027-03-16',start:'',end:'',title,kind:'Khác',venue:'',owner:'',status:'planned',notes:'',major:false,tasks});
+const guestsBase=()=>({...base(),guestGroups:[{id:'g1',name:'Bạn',guests:[guest('p1','An')]},{id:'g2',name:'Họ',guests:[guest('p2','Bình')]},{id:'g3',name:'Trống',guests:[]}],
+  schedule:[event('e1','Lễ',[{id:'k1',title:'Việc lễ',done:false}]),event('e2','Tiệc')]});
+function rawSheet(state,legacy=false){
+  const sheet={M:schema.matrixFor(state),posts:0,gets:0};
+  const revs=()=>Object.fromEntries(schema.names.map(n=>[n,'r'+JSON.stringify(sheet.M[n].slice(1).map(r=>r.slice(1)))]));
+  sheet.set=st=>{sheet.M=schema.matrixFor(st)};
+  sheet.parse=()=>schema.parse(sheet.M,base());
+  sheet.names=()=>sheet.M['Khách mời'].slice(1).map(r=>r[3]);
+  sheet.call=async(method,body)=>{
+    await null;
+    if(method==='GET'){sheet.gets++;return {ok:true,matrices:clone(sheet.M),revisions:revs()}}
+    sheet.posts++;body=clone(body);sheet.last=body;
+    const names=Object.keys(body.changes),current=revs(),conflict=names.filter(n=>body.expected[n]!==current[n]);
+    if(conflict.length)return legacy?{ok:false,error:`Tab ${conflict[0]} đã thay đổi.`}:{ok:false,conflict,error:`Tab ${conflict[0]} đã thay đổi.`,matrices:clone(sheet.M),revisions:current};
+    for(const n of names)sheet.M[n]=[schema.columns[n],...body.changes[n].map((r,i)=>[i+1,...r])];
+    const after=revs();
+    return legacy?{ok:true}:{ok:true,revisions:pick(after,names),matrices:pick(clone(sheet.M),names)};
+  };
+  return sheet;
+}
+function device(sheet,state){
+  const d={state,notices:[],merges:[]};
+  d.store=new root.SheetStore((m,e)=>d.notices.push([m,e]),()=>d.state,{onMerge:(st,tabs)=>{d.merges.push([...tabs]);d.state=st}});
+  d.store.call=sheet.call;
+  // giống startSheet trong app.js khi còn tab chờ gửi: lấy Sheet, thay các tab chờ gửi bằng dữ liệu máy, rồi gửi
+  d.open=async()=>{const remote=await d.store.connect(d.state);d.state=schema.mergeLocal(remote,d.state,[...d.store.dirty]);await d.store.flush()};
+  return d;
+}
+
+for(const legacy of [false,true])test(`15. sửa trước khi tải được Sheet + nơi khác sửa cùng tab: gộp giữ cả hai${legacy?' (legacy)':''}`,async()=>{
+  memory.clear();timers.clear();
+  const sheet=rawSheet(guestsBase(),legacy);
+  const laptop=device(sheet,guestsBase());await laptop.store.connect(laptop.state);   // phiên 1: đồng bộ sạch, đóng trang
+  const saved=JSON.parse(memory.get(KEY));
+  assert.deepEqual(Object.keys(saved.baseline).sort(),[...schema.names].sort(),'lưu baseline cho cả 7 tab cùng revisions');
+  const phone=guestsBase();phone.guestGroups[1].guests[0].name='Bình (điện thoại)';phone.guestGroups[1].guests.push(guest('p3','Cường'));sheet.set(phone);
+  const again=device(sheet,laptop.state);   // phiên 2: mở khi mất mạng, thêm khách trước khi tải được Sheet
+  again.state=clone(again.state);again.state.guestGroups[0].guests.push(guest('p4','Duy'));again.store.queue(['Khách mời']);
+  await again.open();
+  assert.deepEqual(sheet.names(),['An','Duy','Bình (điện thoại)','Cường']);
+  assert.equal(again.store.error,'',again.notices.at(-1)?.[0]);assert.equal(again.store.pending.size,0);
+  assert.deepEqual(again.merges,[['Khách mời']]);assert.doesNotThrow(()=>sheet.parse());
+});
+
+test('16. hàng đợi bản cũ không có baseline + nơi khác sửa: báo xung đột như cũ, không gộp, Sheet giữ nguyên',async()=>{
+  memory.clear();timers.clear();
+  const sheet=rawSheet(guestsBase());const stale=Object.fromEntries(schema.names.map(n=>[n,'r'+JSON.stringify(sheet.M[n].slice(1).map(r=>r.slice(1)))]));
+  const other=guestsBase();other.guestGroups[1].guests.push(guest('p3','Cường'));sheet.set(other);
+  memory.set(KEY,JSON.stringify({pending:['Khách mời'],revisions:stale,sent:{}}));
+  const local=guestsBase();local.guestGroups[0].guests[0].name='An trên máy';
+  const d=device(sheet,local);const before=clone(sheet.M);
+  for(let i=0;i<2;i++){
+    if(i===0)await d.open();else await d.store.flush();
+    assert.deepEqual(sheet.M,before,'Sheet không bị ghi');assert.equal(d.merges.length,0);
+    assert.equal(d.notices.at(-1)[1],true);assert.match(d.notices.at(-1)[0],/đã thay đổi/);assert.match(d.notices.at(-1)[0],/Tải từ Sheets/);
+    assert.equal(d.store.retryIn,null);assert.equal(d.store.timer,null);
+    assert.ok(d.store.pending.has('Khách mời'));assert.ok(d.store.dirty.has('Khách mời'));
+  }
+  assert.equal(d.store.baseline['Khách mời'],undefined,'không ghép phiên bản cũ với baseline mới tải');
+  assert.equal(d.store.baseline['Nhóm khách'],rowsText(guestsBase(),'Nhóm khách'),'phiên bản cũ trùng phiên bản trên Sheet: baseline mới tải là đúng cặp');
+});
+
+for(const legacy of [false,true])test(`17. nơi khác xóa nhóm, máy này sửa khách trong nhóm: Sheet vẫn đọc được, giữ khách${legacy?' (legacy)':''}`,async()=>{
+  memory.clear();timers.clear();
+  const sheet=rawSheet(guestsBase(),legacy);const a=device(sheet,guestsBase());await a.store.connect(a.state);
+  const b=guestsBase();b.guestGroups.splice(0,1);sheet.set(b);
+  a.state.guestGroups[0].guests[0].name='An (sửa)';a.store.queue(['Khách mời']);await a.store.flush();
+  assert.equal(a.store.error,'',a.notices.at(-1)?.[0]);
+  const parsed=sheet.parse();
+  assert.equal(parsed.guestGroups.find(g=>g.id==='g1')?.guests[0]?.name,'An (sửa)');
+});
+
+for(const legacy of [false,true])test(`18. nơi khác xóa sự kiện, máy này sửa checklist của sự kiện: Sheet vẫn đọc được${legacy?' (legacy)':''}`,async()=>{
+  memory.clear();timers.clear();
+  const sheet=rawSheet(guestsBase(),legacy);const a=device(sheet,guestsBase());await a.store.connect(a.state);
+  const b=guestsBase();b.schedule.splice(0,1);sheet.set(b);
+  a.state.schedule[0].tasks[0].title='Việc lễ (sửa)';a.store.queue(['Checklist']);await a.store.flush();
+  assert.equal(a.store.error,'',a.notices.at(-1)?.[0]);
+  assert.equal(sheet.parse().schedule.find(x=>x.id==='e1')?.tasks[0]?.title,'Việc lễ (sửa)');
+});
+
+test('19. nơi khác xóa nhóm trống, máy này thêm khách vào nhóm đó: Sheet vẫn đọc được',async()=>{
+  memory.clear();timers.clear();
+  const sheet=rawSheet(guestsBase());const a=device(sheet,guestsBase());await a.store.connect(a.state);
+  const b=guestsBase();b.guestGroups.splice(2,1);sheet.set(b);
+  a.state.guestGroups[2].guests.push(guest('p9','Dũng'));a.store.queue(['Khách mời']);await a.store.flush();
+  assert.equal(a.store.error,'',a.notices.at(-1)?.[0]);
+  assert.deepEqual(sheet.parse().guestGroups.find(g=>g.id==='g3')?.guests.map(p=>p.name),['Dũng']);
+  assert.deepEqual(Object.keys(sheet.last.changes),['Nhóm khách','Khách mời'],'gửi tab con kèm tab cha');
+  assert.deepEqual(Object.keys(sheet.last.expected),['Nhóm khách','Khách mời'],'Sheet kiểm phiên bản cả hai');
+  assert.equal(a.store.dirty.size,0);assert.equal(a.store.pending.size,0);
+});
+
+test('20. nơi khác thêm khách vào nhóm trống, máy này (chưa biết) xóa nhóm đó: Sheet vẫn đọc được, giữ khách',async()=>{
+  memory.clear();timers.clear();
+  const sheet=rawSheet(guestsBase());const a=device(sheet,guestsBase());await a.store.connect(a.state);
+  const b=guestsBase();b.guestGroups[2].guests.push(guest('p9','Dũng'));sheet.set(b);   // tab Nhóm khách trên Sheet không đổi
+  a.state.guestGroups.splice(2,1);a.store.queue(['Nhóm khách']);await a.store.flush();
+  assert.equal(a.store.error,'',a.notices.at(-1)?.[0]);
+  assert.deepEqual(sheet.parse().guestGroups.find(g=>g.id==='g3')?.guests.map(p=>p.name),['Dũng']);
+});
+
+test('21. sửa khách trước khi tải được Sheet, nơi khác đã xóa nhóm: mở trang không lỗi, Sheet đọc được',async()=>{
+  memory.clear();timers.clear();
+  const sheet=rawSheet(guestsBase());const laptop=device(sheet,guestsBase());await laptop.store.connect(laptop.state);
+  const b=guestsBase();b.guestGroups.splice(0,1);sheet.set(b);
+  const again=device(sheet,clone(laptop.state));again.state.guestGroups[0].guests[0].name='An (sửa)';again.store.queue(['Khách mời']);
+  await again.open();   // trước đây mergeLocal ném "Khách mời có ID nhóm không tồn tại"
+  assert.equal(again.store.error,'',again.notices.at(-1)?.[0]);
+  assert.equal(sheet.parse().guestGroups.find(g=>g.id==='g1')?.guests[0]?.name,'An (sửa)');
+});
+
+test('22. overwrite gặp xung đột rồi lỗi: revisions và baseline vẫn đi cặp',async()=>{
+  const s=await setup();
+  srv.remote.todos[1].title='Người khác';
+  let replies=0;const conflictThenFail=s.call;
+  s.call=async(method,body)=>{if(method==='POST'&&replies++===1)return {ok:false,error:'Nội dung bắt đầu bằng dấu = không được chấp nhận.'};return conflictThenFail(method,body)};
+  local.todos[0].title='Máy này';
+  await assert.rejects(s.overwrite(local),/dấu =/);
+  assert.equal(s.revisions['Công việc'],revs()['Công việc']);
+  assert.equal(s.baseline['Công việc'],rowsText(srv.remote,'Công việc'),'baseline khớp phiên bản mới nhận');
+});
+
+test('23. flushOnExit gửi tab con kèm tab cha',async()=>{
+  memory.clear();timers.clear();
+  const sheet=rawSheet(guestsBase());const a=device(sheet,guestsBase());await a.store.connect(a.state);
+  a.state.schedule[0].tasks[0].done=true;a.store.queue(['Checklist']);
+  fetches.length=0;a.store.flushOnExit();
+  assert.equal(fetches.length,1);
+  const body=JSON.parse(fetches[0].options.body);
+  assert.deepEqual(Object.keys(body.changes),['Lịch trình','Checklist']);assert.deepEqual(Object.keys(body.expected),['Lịch trình','Checklist']);
+});

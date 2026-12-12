@@ -15,6 +15,11 @@
     'Ngân sách': ['ID', 'Khoản chi', 'Danh mục', 'Dự trù (VND)', 'Thực tế (VND)', 'Đã thanh toán (VND)', 'Nhà cung cấp', 'Hạn', 'Ghi chú']
   };
   const names = Object.keys(dataColumns);
+  // Tab con → tab cha (cột 1 của tab con là ID dòng ở tab cha).
+  const parents = {'Checklist': 'Lịch trình', 'Khách mời': 'Nhóm khách'};
+  // Tab con và tab cha luôn được ghi cùng nhau: Apps Script chỉ kiểm phiên bản các tab được gửi, nên gửi lẻ một tab
+  // có thể để lại dòng con mất cha và Sheet không đọc được nữa. Trả về theo thứ tự `names`.
+  const linked = list => names.filter(name => list.includes(name) || list.includes(parents[name]) || list.some(other => parents[other] === name));
   const columns = Object.fromEntries(names.map(name => [name, ['STT', ...dataColumns[name]]]));
   const str = value => value == null ? '' : String(value);
   // Ô ngày do Google Sheets tự đổi kiểu có thể về dạng ISO ('2027-03-15T17:00:00.000Z'); đưa về YYYY-MM-DD theo giờ máy.
@@ -88,7 +93,7 @@
   function mergeState(local, remote, baseRows, mergeNames) {
     const lr = rowsFor(local), rr = rowsFor(remote), rows = {};
     for (const name of names) rows[name] = mergeNames.includes(name) ? mergeRows(baseRows[name] || [], lr[name], rr[name]) : lr[name];
-    for (const [child, parent] of [['Checklist', 'Lịch trình'], ['Khách mời', 'Nhóm khách']]) {
+    for (const [child, parent] of Object.entries(parents)) {
       const known = new Set(rows[parent].map(row => str(row[0])));
       rows[child] = rows[child].filter(row => {
         const id = str(row[1]);
@@ -102,5 +107,5 @@
     }
     return parse(Object.fromEntries(names.map(name => [name, [columns[name], ...rows[name].map((row, index) => [index + 1, ...row])]])), local);
   }
-  return {columns, dataColumns, names, rowsFor, matrixFor, parse, mergeLocal, mergeRows, mergeState};
+  return {columns, dataColumns, names, parents, linked, rowsFor, matrixFor, parse, mergeLocal, mergeRows, mergeState};
 });

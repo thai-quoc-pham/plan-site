@@ -24,17 +24,18 @@
       // sent: các bản đã gửi nhưng chưa xác nhận (bản lưu cũ là một chuỗi)
       this.sent = Object.fromEntries(Object.entries(saved.sent || {}).filter(([name]) => known(name))
         .map(([name, list]) => [name, [].concat(list).filter(text => typeof text === 'string').slice(-MAX_SENT)]));
-      this.pending = new Set((saved.pending || []).filter(known));
+      this.pending = new Set(schema.linked((saved.pending || []).filter(known)));
       this.dirty = new Set(this.pending);
       this.connected = false; this.busy = false; this.timer = null; this.error = '';
       this.retryIn = null; this.failures = 0; this.lastSyncedAt = null;
     }
     status(message, error = false) { this.error = error ? message : ''; this.onStatus(message, error); }
     tabs() { return schema.names.filter(name => this.dirty.has(name) || this.pending.has(name)).join(', '); }
+    // Lưu baseline của cả bảy tab cùng revisions: tab sửa trước khi tải được Sheet (mất mạng, tab phụ sửa lúc đang tải)
+    // vẫn có đúng bản gốc để gộp ba chiều.
     saveQueue() {
       for (const name of Object.keys(this.sent)) if (!this.dirty.has(name)) delete this.sent[name];
-      const dirty = [...this.dirty];
-      try { root.localStorage?.setItem(QUEUE_KEY, JSON.stringify({pending: dirty, revisions: this.revisions, baseline: pick(this.baseline, dirty), sent: this.sent})); } catch {}
+      try { root.localStorage?.setItem(QUEUE_KEY, JSON.stringify({pending: [...this.dirty], revisions: this.revisions, baseline: this.baseline, sent: this.sent})); } catch {}
     }
     configured() { return /^https:\/\/script\.google\.com\/macros\/s\/[^/?#]+\/exec$/.test(endpoint()); }
     schedule(delay) { root.clearTimeout(this.timer); this.timer = root.setTimeout(() => { this.timer = null; this.flush(); }, delay); }
@@ -66,16 +67,20 @@
       this.revisions = {...revisions};
       this.baseline = Object.fromEntries(schema.names.map(name => [name, JSON.stringify(rows[name])]));
       // Tab còn thay đổi chưa xác nhận giữ cặp phiên bản + baseline đã biết, để lần ghi sau nhận ra bản của mình hoặc gộp đúng.
+      // Hàng đợi bản cũ có phiên bản mà không có baseline: giữ phiên bản (để nhận ra bản đã gửi), không ghép với baseline
+      // mới tải, trừ khi phiên bản cũ trùng phiên bản trên Sheet (cùng nội dung). Tab đó xung đột thì flush dừng và hỏi
+      // người dùng thay vì gộp mù.
       for (const name of this.dirty) if (kept.revisions[name]) {
         this.revisions[name] = kept.revisions[name];
-        if (kept.baseline[name] != null) this.baseline[name] = kept.baseline[name]; else delete this.baseline[name];
+        if (kept.baseline[name] != null) this.baseline[name] = kept.baseline[name];
+        else if (kept.revisions[name] !== revisions[name]) delete this.baseline[name];
       }
       this.connected = true; this.saveQueue(); this.status('✓ Đã tải Google Sheets');
       return state;
     }
     async read(fallback) { return (await this.snapshot(fallback)).state; }
     queue(names) {
-      for (const name of names) { this.pending.add(name); this.dirty.add(name); }
+      for (const name of schema.linked(names)) { this.pending.add(name); this.dirty.add(name); }
       this.saveQueue();
       if (!this.configured()) { this.status('Chỉ lưu trên máy · Chưa triển khai Apps Script', true); return; }
       if (!this.connected) { this.status('Đang chờ tải Google Sheets…'); return; }
@@ -109,12 +114,12 @@
           if (round === MAX_ROUNDS) throw transient(Error('Google Sheets đang thay đổi liên tục.'));
           // Chụp dữ liệu (bản sao: trang có thể đổi state ngay trong lúc gửi). Tab trùng baseline chỉ bỏ qua khi
           // không còn bản đã gửi chưa xác nhận: bản đó có thể đã lên Sheet, nên vẫn phải gửi (vd. người dùng hoàn tác).
+          // Tab con và tab cha luôn gửi cùng nhau (schema.linked), kể cả khi một trong hai không đổi.
           const local = clone(this.getState()), rows = schema.rowsFor(local), text = {};
-          for (const name of schema.names) if (this.dirty.has(name) || this.pending.has(name)) {
-            const value = JSON.stringify(rows[name]);
-            if (value === this.baseline[name] && !this.sent[name]?.length) { this.dirty.delete(name); this.pending.delete(name); } else text[name] = value;
-          }
-          const names = Object.keys(text);
+          const waiting = schema.names.filter(name => this.dirty.has(name) || this.pending.has(name));
+          const names = schema.linked(waiting.filter(name => JSON.stringify(rows[name]) !== this.baseline[name] || this.sent[name]?.length));
+          for (const name of waiting) if (!names.includes(name)) { this.dirty.delete(name); this.pending.delete(name); }
+          for (const name of names) text[name] = JSON.stringify(rows[name]);
           if (!names.length) { this.saveQueue(); break; }
           for (const name of names) { this.dirty.add(name); this.remember(name, text[name]); }
           this.saveQueue();
@@ -140,11 +145,13 @@
             // Bản trên Sheet là bản máy này đã gửi (mất phản hồi lần trước): đã xác nhận, không gộp.
             if ((this.sent[name] || []).includes(value)) { this.revisions[name] = remote.revisions[name]; this.baseline[name] = value; delete this.sent[name]; continue; }
             merge.push(name);
-            base[name] = this.baseline[name] != null ? JSON.parse(this.baseline[name]) : remoteRows[name];
           }
           if (merge.length) {
-            // Không có onMerge thì không đưa được bản gộp vào trang: dừng như cũ, giữ nguyên Sheet.
-            if (!this.onMerge) { this.saveQueue(); throw Error(`Tab ${merge[0]} đã thay đổi trên Google Sheets. Mở Cài đặt, chọn “Tải từ Sheets” để lấy dữ liệu trên Sheet, hoặc “Ghi dữ liệu máy lên Sheets” để giữ dữ liệu trên máy.`); }
+            // Không có onMerge thì không đưa được bản gộp vào trang; tab không có baseline (hàng đợi bản cũ) thì không biết
+            // bản gốc để gộp, gộp với Sheet sẽ xóa dòng và hoàn tác sửa của nơi khác. Cả hai: dừng như cũ, giữ nguyên Sheet.
+            const blind = merge.find(name => this.baseline[name] == null);
+            if (!this.onMerge || blind) { this.saveQueue(); throw Error(`Tab ${blind || merge[0]} đã thay đổi trên Google Sheets. Mở Cài đặt, chọn “Tải từ Sheets” để lấy dữ liệu trên Sheet, hoặc “Ghi dữ liệu máy lên Sheets” để giữ dữ liệu trên máy.`); }
+            for (const name of merge) base[name] = JSON.parse(this.baseline[name]);
             const merged = schema.mergeState(this.getState(), remoteState, base, merge);
             for (const name of merge) { this.revisions[name] = remote.revisions[name]; this.baseline[name] = JSON.stringify(remoteRows[name]); }
             this.onMerge(merged, merge);
@@ -169,12 +176,9 @@
     flushOnExit() {
       if (!this.connected || !this.configured()) return;
       const rows = schema.rowsFor(this.getState()), text = {};
-      for (const name of schema.names) if (this.dirty.has(name) || this.pending.has(name)) {
-        const value = JSON.stringify(rows[name]);
-        if (value !== this.baseline[name]) text[name] = value;
-      }
-      const names = Object.keys(text);
+      const names = schema.linked(schema.names.filter(name => (this.dirty.has(name) || this.pending.has(name)) && JSON.stringify(rows[name]) !== this.baseline[name]));
       if (!names.length) return;
+      for (const name of names) text[name] = JSON.stringify(rows[name]);
       const body = JSON.stringify({changes: pick(rows, names), expected: pick(this.revisions, names)});
       if (body.length > MAX_EXIT_BODY) return;
       for (const name of names) this.remember(name, text[name]);
@@ -194,8 +198,15 @@
         for (let round = 0; round < MAX_ROUNDS; round++) {
           result = await this.call('POST', {changes: rows, expected: pick(this.revisions, names)});
           if (result?.ok || !isConflict(result)) break;
-          // Ghi đè có chủ ý: lấy phiên bản mới nhất rồi gửi lại.
-          Object.assign(this.revisions, (result.revisions ? result : await this.remote()).revisions);
+          // Ghi đè có chủ ý: lấy phiên bản mới nhất rồi gửi lại. Phiên bản và baseline luôn đổi cùng nhau (nếu sau đó
+          // ghi thất bại, lần gộp sau vẫn đúng); Sheet hỏng không đọc được thì bỏ baseline, flush sẽ hỏi thay vì gộp mù.
+          const latest = result.revisions && result.matrices ? result : await this.remote();
+          let fresh = null; try { fresh = schema.rowsFor(schema.parse({...schema.matrixFor(local), ...latest.matrices}, local)); } catch {}
+          for (const name of names) if (latest.revisions[name] !== this.revisions[name]) {
+            this.revisions[name] = latest.revisions[name];
+            if (fresh) this.baseline[name] = JSON.stringify(fresh[name]); else delete this.baseline[name];
+          }
+          this.saveQueue();
         }
         if (!result?.ok) throw serverError(result);
         await this.confirm(result, local, names, text);
