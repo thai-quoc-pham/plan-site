@@ -233,7 +233,7 @@ function render(){let html;switch(view.tab){case 'schedule':html=renderSchedule(
 /* ---------------- Lịch trình ---------------- */
 function scheduleMetrics(){const all=state.schedule,done=all.filter(x=>x.status==='done').length,dates=new Set(all.map(x=>x.date).filter(Boolean));return {all,done,dates,upcoming:all.filter(x=>x.date>=today()&&x.status!=='done').length}}
 function renderSchedule(){
- const {all,done,dates,upcoming}=scheduleMetrics();const q=view.scheduleSearch.toLocaleLowerCase('vi');
+ const {all,done,dates,upcoming}=scheduleMetrics();if(view.scheduleDate!=='all'&&!dates.has(view.scheduleDate))view.scheduleDate='all';const q=view.scheduleSearch.toLocaleLowerCase('vi');
  const filtered=all.filter(x=>(view.scheduleDate==='all'||x.date===view.scheduleDate)&&(!q||[x.title,x.venue,x.owner,x.notes,x.kind].some(t=>String(t||'').toLocaleLowerCase('vi').includes(q))));
  const byDate=Object.groupBy?Object.groupBy(filtered,x=>x.date||'Chưa có ngày'):filtered.reduce((m,x)=>((m[x.date||'Chưa có ngày']??=[]).push(x),m),{});
  const ordered=Object.entries(byDate).sort((a,b)=>a[0].localeCompare(b[0]));
@@ -392,7 +392,7 @@ function restoreBackup(index,at){
  const b=LocalBackups.list(localStorage)[Number(index)];
  if(!b||(at&&String(b.at)!==String(at))){toast('Không tìm thấy bản sao này. Hãy mở lại Cài đặt.',true);return}
  if(!window.confirm(`Khôi phục bản sao lúc ${backupTime(b.at)} (${b.reason})? Dữ liệu hiện tại sẽ được thay thế và tự ghi lên Google Sheets; dữ liệu hiện tại cũng được lưu thành một bản sao.`))return;
- backup('Trước khi khôi phục bản sao');state=normalizeState(b.state);view.scheduleDate=state.meta.weddingDate||'all';update();closeModal();toast('Đã khôi phục bản sao trên máy.');
+ backup('Trước khi khôi phục bản sao');state=normalizeState(b.state);view.scheduleDate='all';update();closeModal();toast('Đã khôi phục bản sao trên máy.');
 }
 function openSettings(){
  showModal('Cài đặt & dữ liệu','Mỗi thay đổi được lưu trên máy và tự ghi lên Google Sheets khi Apps Script đã triển khai.',
@@ -557,7 +557,7 @@ async function loadSheet(){
   const remote=await sheetStore.connect(state),differs=rowsDiffer(remote);
   if(localStorage.getItem(MIGRATION_KEY)&&sheetStore.dirty.size){
    if(rowsDiffer(remote,sheetStore.dirty))backup('Trước khi tải từ Sheets');
-   state=normalizeState(SheetSchema.mergeLocal(remote,state,[...sheetStore.dirty]));view.scheduleDate=state.meta.weddingDate||'all';update(false);
+   state=normalizeState(SheetSchema.mergeLocal(remote,state,[...sheetStore.dirty]));view.scheduleDate='all';update(false);
    await sheetStore.flush();return;
   }
   if(!localStorage.getItem(MIGRATION_KEY)&&hadLocalData&&differs&&window.confirm('Trình duyệt có dữ liệu cũ khác Google Sheets. Ghi dữ liệu trên máy lên Sheet? Chọn Hủy để lấy dữ liệu từ Sheet.')){
@@ -566,7 +566,7 @@ async function loadSheet(){
   if(differs)backup('Trước khi tải từ Sheets');
   // revisions và baseline phải đi cặp: cả hai lấy từ bản Sheet vừa tải.
   sheetStore.pending.clear();sheetStore.dirty.clear();sheetStore.revisions={...sheetStore.latestRevisions};sheetStore.baseline=remoteBaseline(remote);sheetStore.saveQueue();
-  state=normalizeState(remote);view.scheduleDate=state.meta.weddingDate||'all';update(false);
+  state=normalizeState(remote);view.scheduleDate='all';update(false);
   localChangedSinceBoot=false;localStorage.setItem(MIGRATION_KEY,'1');toast('Đã tải dữ liệu từ Google Sheets.');
  }catch(ex){setSyncStatus(ex.message||'Không thể tải Google Sheets.',true);toast(ex.message||'Không thể tải Google Sheets.',true)}
  finally{$('#app').inert=false;if(restoreScroll!=null&&Math.abs((window.scrollY||0)-scrolledTo)<2)applyScroll();restoreScroll=null}
@@ -582,7 +582,7 @@ async function reloadSheet(){
   if(sheetStore.busy){toast('Đang đồng bộ. Vui lòng thử lại sau.',true);return}
   if(rowsDiffer(remote))backup('Trước khi tải từ Sheets');
   sheetStore.revisions=result.revisions;sheetStore.baseline=remoteBaseline(remote);sheetStore.pending.clear();sheetStore.dirty.clear();sheetStore.saveQueue();
-  state=normalizeState(remote);view.scheduleDate=state.meta.weddingDate||'all';update(false);localChangedSinceBoot=false;setSyncStatus('✓ Đã tải Google Sheets');closeModal();toast('Đã tải dữ liệu mới nhất.');
+  state=normalizeState(remote);view.scheduleDate='all';update(false);localChangedSinceBoot=false;setSyncStatus('✓ Đã tải Google Sheets');closeModal();toast('Đã tải dữ liệu mới nhất.');
  }catch(ex){setSyncStatus(ex.message||'Không thể tải dữ liệu.',true);toast(ex.message||'Không thể tải dữ liệu.',true)}
 }
 async function uploadSheet(){
