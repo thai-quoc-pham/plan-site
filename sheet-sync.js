@@ -103,15 +103,16 @@
         this.status('Đang ngoại tuyến · chờ gửi: ' + this.tabs()); return;
       }
       this.busy = true; root.clearTimeout(this.timer); this.timer = null;
-      let forced = null, again = false;
+      let again = false;
       try {
         for (let round = 0; ; round++) {
           if (round === MAX_ROUNDS) throw transient(Error('Google Sheets đang thay đổi liên tục.'));
-          // Chụp dữ liệu (bản sao: trang có thể đổi state ngay trong lúc gửi); tab trùng baseline thì không cần ghi.
-          const local = clone(forced || this.getState()), rows = schema.rowsFor(local), text = {};
+          // Chụp dữ liệu (bản sao: trang có thể đổi state ngay trong lúc gửi). Tab trùng baseline chỉ bỏ qua khi
+          // không còn bản đã gửi chưa xác nhận: bản đó có thể đã lên Sheet, nên vẫn phải gửi (vd. người dùng hoàn tác).
+          const local = clone(this.getState()), rows = schema.rowsFor(local), text = {};
           for (const name of schema.names) if (this.dirty.has(name) || this.pending.has(name)) {
             const value = JSON.stringify(rows[name]);
-            if (value === this.baseline[name]) { this.dirty.delete(name); this.pending.delete(name); } else text[name] = value;
+            if (value === this.baseline[name] && !this.sent[name]?.length) { this.dirty.delete(name); this.pending.delete(name); } else text[name] = value;
           }
           const names = Object.keys(text);
           if (!names.length) { this.saveQueue(); break; }
@@ -136,16 +137,17 @@
           for (const name of names) {
             if (remote.revisions[name] === this.revisions[name]) continue;
             const value = JSON.stringify(remoteRows[name]);
-            // Bản trên Sheet là bản máy này đã gửi (mất phản hồi lần trước): không gộp.
-            if (!(this.sent[name] || []).includes(value)) {
-              merge.push(name);
-              base[name] = this.baseline[name] != null ? JSON.parse(this.baseline[name]) : remoteRows[name];
-            }
-            this.revisions[name] = remote.revisions[name]; this.baseline[name] = value;
+            // Bản trên Sheet là bản máy này đã gửi (mất phản hồi lần trước): đã xác nhận, không gộp.
+            if ((this.sent[name] || []).includes(value)) { this.revisions[name] = remote.revisions[name]; this.baseline[name] = value; delete this.sent[name]; continue; }
+            merge.push(name);
+            base[name] = this.baseline[name] != null ? JSON.parse(this.baseline[name]) : remoteRows[name];
           }
           if (merge.length) {
-            const merged = schema.mergeState(forced || this.getState(), remoteState, base, merge);
-            if (this.onMerge) { forced = null; this.onMerge(merged, merge); } else forced = merged;
+            // Không có onMerge thì không đưa được bản gộp vào trang: dừng như cũ, giữ nguyên Sheet.
+            if (!this.onMerge) { this.saveQueue(); throw Error(`Tab ${merge[0]} đã thay đổi trên Google Sheets. Mở Cài đặt, chọn “Tải từ Sheets” để lấy dữ liệu trên Sheet, hoặc “Ghi dữ liệu máy lên Sheets” để giữ dữ liệu trên máy.`); }
+            const merged = schema.mergeState(this.getState(), remoteState, base, merge);
+            for (const name of merge) { this.revisions[name] = remote.revisions[name]; this.baseline[name] = JSON.stringify(remoteRows[name]); }
+            this.onMerge(merged, merge);
           }
           this.saveQueue();
         }

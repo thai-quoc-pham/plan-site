@@ -129,6 +129,34 @@ test('5b. hàng đợi định dạng cũ (sent là chuỗi, không có baseline
   assert.match(last()[0],/Đã đồng bộ lúc/);
 });
 
+test('4c. bỏ chọn lại trong lúc lần ghi trước mất phản hồi: vẫn gửi bản hoàn tác',async()=>{
+  const s=await setup();
+  local.todos[0].status='done';s.queue(['Công việc']);
+  srv.failAfter=true;srv.hook=()=>{local.todos[0].status='open';s.queue(['Công việc'])};
+  await s.flush(); // Sheet đã ghi 'done', phản hồi mất; trên web đã về 'open' (= baseline)
+  assert.equal(srv.remote.todos[0].status,'done');assert.equal(s.retryIn,2000);
+  await s.flush();
+  assert.equal(srv.remote.todos[0].status,'open','bản hoàn tác phải lên Sheet');assert.equal(local.todos[0].status,'open');
+  assert.equal(merges.length,0);assert.equal(s.dirty.size,0);assert.match(last()[0],/Đã đồng bộ lúc/);
+  // lần sửa kế không kéo 'done' về như thay đổi của nơi khác
+  local.todos[1].title='Khác';s.queue(['Công việc']);await s.flush();
+  assert.equal(local.todos[0].status,'open');assert.equal(srv.remote.todos[0].status,'open');assert.equal(merges.length,0);
+});
+
+test('6b. không có onMerge: không ghi đè sửa của nơi khác, báo lỗi như cũ, không tự thử lại',async()=>{
+  await setup();
+  const s=new root.SheetStore((m,e)=>notices.push([m,e]),()=>local);s.call=call;await s.connect(local);srv.posts=0;
+  srv.remote.todos[1].title='Thiết bị khác';
+  local.todos[0].status='doing';s.queue(['Công việc']);
+  for(let i=0;i<2;i++){
+    await s.flush();
+    assert.equal(srv.remote.todos[1].title,'Thiết bị khác');assert.equal(srv.remote.todos[0].status,'open');
+    assert.equal(last()[1],true);assert.match(last()[0],/đã thay đổi/);assert.match(last()[0],/Tải từ Sheets/);
+    assert.equal(s.retryIn,null);assert.equal(s.timer,null);assert.ok(s.pending.has('Công việc'));assert.ok(s.dirty.has('Công việc'));
+  }
+  assert.equal(srv.posts,2);
+});
+
 test('6. thiết bị khác sửa dòng khác cùng tab: tự gộp, giữ cả hai',async()=>{
   const s=await setup();
   srv.remote.todos[1].title='Thiết bị khác sửa';
