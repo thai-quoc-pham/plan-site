@@ -162,10 +162,19 @@ app.click('tab',{key:'schedule'});assert.match(app.html(),/Tab khác đang đồ
 app.store['wedding-planner-sync-status']=JSON.stringify({message:'Mất kết nối · thử lại sau 5 giây',error:true});
 app.fire('storage',{key:'wedding-planner-sync-status',newValue:app.store['wedding-planner-sync-status']});app.click('tab',{key:'todo'});
 assert.match(app.html(),/class="save-caption sync-error">Tab khác đang đồng bộ Google Sheets · Mất kết nối/,'lỗi của tab ghi vẫn tô đỏ sau khi dựng lại');
-// Tab phụ được khóa khi tab ghi đóng: chỉ gửi những gì chính tab này đã sửa
+// Tab phụ được khóa khi tab ghi đóng: hàng đợi đã lưu sạch → không gửi gì (tab ghi cũ đã nhận và gửi thay đổi qua storage)
 app=boot(tst2,{},{webAppUrl:FAKE,navigator:{locks}});app.click('complete-todo',{id:'t1'});
 waitLock({name:'wedding-planner-sync'});
-assert.deepEqual(JSON.parse(app.store[QKEY]).pending,['Công việc']);assert.doesNotMatch(app.html(),/Tab khác đang đồng bộ/);
+assert.deepEqual(JSON.parse(app.store[QKEY]??'{"pending":[]}').pending,[],'tab phụ không tự xếp hàng thay đổi đã giao cho tab ghi');assert.doesNotMatch(app.html(),/Tab khác đang đồng bộ/);
+// Sửa lúc chưa biết vai trò rồi được khóa ngay: vẫn xếp hàng
+let grant=null;
+app=boot(tst2,{},{webAppUrl:FAKE,navigator:{locks:{request:(n,o,cb)=>{grant=cb;return new Promise(()=>{})}}}});
+app.click('complete-todo',{id:'t1'});grant({name:'wedding-planner-sync'});
+assert.deepEqual(JSON.parse(app.store[QKEY]).pending,['Công việc']);
+// Sửa lúc chờ rồi thành tab phụ: bỏ, tab ghi lo
+app=boot(tst2,{},{webAppUrl:FAKE,navigator:{locks:{request:(n,o,cb)=>{if(typeof o==='function'){waitLock=o;return new Promise(()=>{})}grant=cb;return new Promise(()=>{})}}}});
+app.click('complete-todo',{id:'t1'});grant(null);waitLock({name:'wedding-planner-sync'});
+assert.deepEqual(JSON.parse(app.store[QKEY]??'{"pending":[]}').pending,[]);
 
 // Mở trang: dữ liệu máy khác Sheet và không có thay đổi chờ gửi → lưu bản sao rồi lấy dữ liệu Sheet (fetch giả, không gọi mạng)
 const Schema=require('../sheet-schema.js');
@@ -186,5 +195,40 @@ const fakeFetch=async()=>({ok:true,json:async()=>({ok:true,matrices:Schema.matri
   assert.doesNotMatch(app.html(),/Tab khác đang đồng bộ/);
   before=app.writes.length;app.click('complete-todo',{id:'x'});app.store[KEY]=JSON.stringify(t9);app.fire('storage',{key:KEY,newValue:app.store[KEY]});
   assert.ok(JSON.parse(app.store[QKEY]).pending.includes('Công việc'),'khóa lỗi: tab này là tab ghi');
+  // Yêu cầu chờ khóa (lần hai) lỗi: vẫn thành tab ghi
+  app=boot(base(),{},{webAppUrl:FAKE,navigator:{locks:{request:(n,o,cb)=>typeof o==='function'?Promise.reject(Error('AbortError')):Promise.resolve(cb(null))}}});
+  for(let i=0;i<3;i++)await new Promise(r=>setImmediate(r));
+  assert.doesNotMatch(app.html(),/Tab khác đang đồng bộ/,'khóa chờ lỗi: tab phụ thành tab ghi');
+  // Hàng đợi đã lưu còn tab chờ gửi: tab mới được khóa giữ cặp phiên bản + baseline cũ và gộp, không ghi đè mù
+  {
+    const todo=(id,title)=>({id,title,category:'Khác',priority:'normal',due:'',assignee:'',status:'open',notes:''});
+    const synced=base();synced.todos=[todo('t1','Việc một')];
+    const local=base();local.todos=[{...todo('t1','Việc một'),status:'done'}];          // tab phụ sửa, tab ghi cũ chưa gửi xong
+    let sheet=base();sheet.todos=[todo('t1','Việc một'),todo('t2','Thêm từ điện thoại')];   // máy khác thêm t2
+    const rev=n=>Object.fromEntries(Schema.names.map(name=>[name,n]));let sheetRev=rev('r5');
+    const posts=[],matrices=()=>Schema.matrixFor(sheet);
+    const fetch=async(url,o)=>{
+      if(o.method!=='POST')return{ok:true,json:async()=>({ok:true,matrices:matrices(),revisions:sheetRev})};
+      const b=JSON.parse(o.body);posts.push(b);
+      if(Object.keys(b.expected).some(n=>b.expected[n]!==sheetRev[n]))return{ok:true,json:async()=>({ok:false,conflict:Object.keys(b.expected),matrices:matrices(),revisions:sheetRev})};
+      const rows=Schema.rowsFor(sheet);Object.assign(rows,b.changes);
+      sheet=Schema.parse(Object.fromEntries(Schema.names.map(n=>[n,[Schema.columns[n],...rows[n].map((r,i)=>[i+1,...r])]])),sheet);sheetRev={...sheetRev,...Object.fromEntries(Object.keys(b.changes).map(n=>[n,'r6']))};
+      return{ok:true,json:async()=>({ok:true,matrices:matrices(),revisions:sheetRev})};
+    };
+    const queue={pending:['Công việc'],revisions:rev('r4'),baseline:{'Công việc':JSON.stringify(Schema.rowsFor(synced)['Công việc'])},sent:{}};
+    let take;const lk={request:(n,o,cb)=>{if(typeof o==='function'){take=o;return new Promise(()=>{})}return Promise.resolve(cb(null))}};
+    app=boot(local,{'wedding-planner-anonymous-sync-v1':'1',[QKEY]:JSON.stringify(queue)},{webAppUrl:FAKE,fetch,navigator:{locks:lk}});
+    assert.deepEqual(JSON.parse(app.store[QKEY]).pending,['Công việc'],'tab phụ không đụng hàng đợi');
+    take({name:'wedding-planner-sync'});
+    assert.deepEqual(JSON.parse(app.store[QKEY]).pending,['Công việc']);
+    for(let i=0;i<30;i++)await new Promise(r=>setImmediate(r));
+    assert.equal(posts[0].expected['Công việc'],'r4','giữ phiên bản đã biết của tab chờ gửi');
+    assert.ok(posts.length>=2,'xung đột → gộp rồi gửi lại');
+    const sentIds=posts.at(-1).changes['Công việc'].map(r=>r[0]);
+    assert.deepEqual(sentIds.sort(),['t1','t2'],'không xóa dòng máy khác thêm');
+    assert.equal(sheet.todos.find(x=>x.id==='t1').status,'done');assert.ok(sheet.todos.some(x=>x.id==='t2'));
+    assert.deepEqual(JSON.parse(app.store[KEY]).todos.map(x=>x.id).sort(),['t1','t2']);
+    assert.deepEqual(JSON.parse(app.store[QKEY]).pending,[]);
+  }
   console.log('PASS: dựng giao diện ngày cưới trống, ngân sách, khách mời, nút hoàn thành To-do, nhớ tab khi tải lại, nhiều tab, bản sao trên máy, cảnh báo rời trang');
 })().catch(err=>{console.error(err);process.exit(1)});

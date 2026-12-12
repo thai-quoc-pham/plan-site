@@ -187,7 +187,7 @@ let syncStatus='✓ Đã lưu trên máy',syncStatusError=false;
 /* Chỉ một tab (giữ khóa SYNC_LOCK) đồng bộ Sheets; tab phụ chỉ lưu máy, tab ghi nhận thay đổi qua sự kiện storage. */
 const SYNC_LOCK='wedding-planner-sync',STATUS_KEY='wedding-planner-sync-status',FOLLOWER='Tab khác đang đồng bộ Google Sheets';
 let syncRole=navigator.locks?'waiting':'leader';   // waiting → leader | follower; không có navigator.locks thì như trước
-const waitingTabs=new Set();                        // tab do chính tab này sửa khi chưa là tab ghi
+const waitingTabs=new Set();                        // tab sửa khi chưa biết vai trò (waiting); tab phụ không ghi: tab ghi nhận qua storage và tự lưu hàng đợi
 const setSyncStatus=(message,error=false)=>{syncStatus=message;syncStatusError=error;$$('[data-sync-status]').forEach(el=>{el.textContent=message;el.title=error?message:'';el.classList.toggle('sync-error',error)});if(syncRole==='leader')try{localStorage.setItem(STATUS_KEY,JSON.stringify({message,error}))}catch{}};
 const showFollowerStatus=()=>{let s=null;try{s=JSON.parse(localStorage.getItem(STATUS_KEY))}catch{}setSyncStatus(s?.message?`${FOLLOWER} · ${s.message}`:FOLLOWER,!!s?.error)};
 const followerToast=()=>toast(`${FOLLOWER}. Hãy thao tác ở tab đó, hoặc đóng tab đó rồi thử lại.`,true);
@@ -198,9 +198,10 @@ const onMerge=(merged,tabs)=>{backup('Trước khi gộp với thay đổi trên
 const makeStore=()=>new SheetStore(setSyncStatus,()=>state,{onMerge});
 let sheetStore=makeStore();
 let previousRows=SheetSchema.rowsFor(state);
-const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(state));if(syncRole==='follower')showFollowerStatus();else if(!sheetStore.connected)setSyncStatus(sheetStore.configured()?'✓ Đã lưu trên máy · Chờ tải Sheets':'Chỉ lưu trên máy · Chưa triển khai Apps Script',!sheetStore.configured())}catch(err){toast('Không lưu được dữ liệu: bộ nhớ trình duyệt đã đầy hoặc bị chặn.',true)}};
+const localStatus=()=>setSyncStatus(sheetStore.configured()?'✓ Đã lưu trên máy · Chờ tải Sheets':'Chỉ lưu trên máy · Chưa triển khai Apps Script',!sheetStore.configured());
+const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(state));if(syncRole==='follower')showFollowerStatus();else if(!sheetStore.connected)localStatus()}catch(err){toast('Không lưu được dữ liệu: bộ nhớ trình duyệt đã đầy hoặc bị chặn.',true)}};
 const changedTabs=()=>{const rows=SheetSchema.rowsFor(state),changed=SheetSchema.names.filter(name=>JSON.stringify(rows[name])!==JSON.stringify(previousRows[name]));previousRows=rows;return changed};
-const update=(sync=true)=>{const changed=changedTabs();if(sync&&changed.length)localChangedSinceBoot=true;persist();render();if(!sync||!changed.length)return;if(syncRole==='leader')sheetStore.queue(changed);else changed.forEach(name=>waitingTabs.add(name))};
+const update=(sync=true)=>{const changed=changedTabs();if(sync&&changed.length)localChangedSinceBoot=true;persist();render();if(!sync||!changed.length)return;if(syncRole==='leader')sheetStore.queue(changed);else if(syncRole==='waiting')changed.forEach(name=>waitingTabs.add(name))};
 const findById=(list,target)=>list.find(i=>i.id===target);
 const flatGuests=()=>state.guestGroups.flatMap(g=>g.guests.map(p=>({...p,groupId:g.id,groupName:g.name})));
 const party=p=>1+Math.max(0,Math.floor(num(p.plus)));
@@ -679,20 +680,21 @@ window.addEventListener('pagehide',()=>{if(syncRole==='leader')sheetStore.flushO
 window.addEventListener('online',()=>{if(syncRole==='leader')sheetStore.retryNow()});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&syncRole==='leader')sheetStore.retryNow()});
 const becomeLeader=()=>{
- // Đọc lại hàng đợi tab ghi trước đã lưu, rồi thêm các tab chính tab này đã sửa khi chưa là tab ghi.
+ // Đọc lại hàng đợi tab ghi trước đã lưu (gồm cả thay đổi của tab phụ chưa gửi); chỉ thêm tab sửa lúc chưa biết vai trò.
  const wasFollower=syncRole==='follower';syncRole='leader';sheetStore=makeStore();
  if(waitingTabs.size){sheetStore.queue([...waitingTabs]);waitingTabs.clear()}
- if(wasFollower)render();
+ if(wasFollower){localStatus();render()}
  startSheet();
 };
 const claimSync=()=>{
  if(syncRole==='leader'){startSheet();return}
  const hold=()=>new Promise(()=>{});   // giữ khóa đến khi đóng tab
- const fallback=()=>{if(syncRole==='waiting')becomeLeader()};   // khóa lỗi: đồng bộ như khi chỉ có một tab
+ const fallback=()=>{if(syncRole!=='leader')becomeLeader()};   // khóa lỗi: đồng bộ như khi chỉ có một tab
  try{navigator.locks.request(SYNC_LOCK,{ifAvailable:true},lock=>{
   if(lock){becomeLeader();return hold()}
-  syncRole='follower';showFollowerStatus();render();
-  navigator.locks.request(SYNC_LOCK,()=>{becomeLeader();return hold()});
+  // Thay đổi lúc chờ đã ghi localStorage: tab ghi nhận qua storage, nên tab phụ không giữ lại.
+  syncRole='follower';waitingTabs.clear();showFollowerStatus();render();
+  navigator.locks.request(SYNC_LOCK,()=>{becomeLeader();return hold()}).catch(fallback);
  }).catch(fallback)}catch{fallback()}
 };
 /* Khởi động, ghi v2 để không nạp lại dữ liệu mẫu đã xóa khi tải lại. */
