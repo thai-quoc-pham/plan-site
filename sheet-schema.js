@@ -70,5 +70,37 @@
     for (const name of localNames) matrices[name] = localMatrices[name];
     return parse(matrices, remote);
   }
-  return {columns, dataColumns, names, rowsFor, matrixFor, parse, mergeLocal};
+  // Gộp ba chiều theo ID ở cột 0: base là bản đã đồng bộ lần trước, local là máy này, remote là Sheet hiện tại.
+  function mergeRows(base, local, remote) {
+    const index = rows => new Map(rows.map(row => [str(row[0]), row]));
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const b = index(base), l = index(local), r = index(remote), out = [];
+    const cells = (x, y, z) => Array.from({length: Math.max(x.length, y.length, z.length)}, (_, i) => same(y[i], z[i]) ? y[i] : same(y[i], x[i]) ? z[i] : y[i]);
+    for (const [id, lr] of l) {
+      const rr = r.get(id), br = b.get(id);
+      if (rr) out.push(same(lr, rr) || same(rr, br) ? lr : same(lr, br) ? rr : cells(br || [], lr, rr));
+      else if (!br || !same(lr, br)) out.push(lr);
+    }
+    for (const [id, rr] of r) if (!l.has(id) && (!b.has(id) || !same(rr, b.get(id)))) out.push(rr);
+    return out;
+  }
+  // Gộp các tab `mergeNames`, tab khác giữ nguyên của máy này; dòng con mất cha thì thêm cha từ remote rồi base.
+  function mergeState(local, remote, baseRows, mergeNames) {
+    const lr = rowsFor(local), rr = rowsFor(remote), rows = {};
+    for (const name of names) rows[name] = mergeNames.includes(name) ? mergeRows(baseRows[name] || [], lr[name], rr[name]) : lr[name];
+    for (const [child, parent] of [['Checklist', 'Lịch trình'], ['Khách mời', 'Nhóm khách']]) {
+      const known = new Set(rows[parent].map(row => str(row[0])));
+      rows[child] = rows[child].filter(row => {
+        const id = str(row[1]);
+        if (known.has(id)) return true;
+        const found = [rr[parent], baseRows[parent] || []].map(list => list.find(p => str(p[0]) === id)).find(Boolean);
+        if (!found) return false;
+        rows[parent].push(found);
+        known.add(id);
+        return true;
+      });
+    }
+    return parse(Object.fromEntries(names.map(name => [name, [columns[name], ...rows[name].map((row, index) => [index + 1, ...row])]])), local);
+  }
+  return {columns, dataColumns, names, rowsFor, matrixFor, parse, mergeLocal, mergeRows, mergeState};
 });
