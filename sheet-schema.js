@@ -31,14 +31,16 @@
   const number = value => Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0;
   const optionalMoney = value => value == null || str(value).trim() === '' ? '' : number(value);
   const bool = value => value === true || /^(true|1|yes|có|da|đã)$/i.test(str(value).trim());
+  // Ô thiếu (undefined/null, vd. tệp JSON cũ) thành '': JSON bỏ mất trường undefined, sinh lệnh sửa không có ô nào.
+  const cell = value => value == null ? '' : value;
   const rowsFor = (state) => ({
-    'Cài đặt': Object.entries(state.meta).map(([key, value]) => [key, value]),
-    'Lịch trình': state.schedule.map(x => [x.id, x.date, x.start, x.end, x.title, x.kind, x.venue, x.owner, x.status, x.notes, !!x.major]),
-    'Checklist': state.schedule.flatMap(x => (x.tasks || []).map(t => [t.id, x.id, t.title, !!t.done])),
-    'Công việc': state.todos.map(x => [x.id, x.title, x.category, x.priority, x.due, x.assignee, x.status, x.notes, x.origin || '']),
-    'Nhóm khách': state.guestGroups.map((g, i) => [g.id, g.name, i + 1]),
-    'Khách mời': state.guestGroups.flatMap(g => g.guests.map(p => [p.id, g.id, p.name, p.phone || '', number(p.plus), p.rsvp || 'pending', number(p.checkedCount), p.table || '', !!p.invited, p.note || ''])),
-    'Ngân sách': state.budget.map(x => [x.id, x.name, x.category, optionalMoney(x.estimate), optionalMoney(x.actual), optionalMoney(x.paid), x.vendor || '', x.due || '', x.note || ''])
+    'Cài đặt': Object.entries(state.meta).map(([key, value]) => [key, cell(value)]),
+    'Lịch trình': state.schedule.map(x => [x.id, x.date, x.start, x.end, x.title, x.kind, x.venue, x.owner, x.status, x.notes].map(cell).concat(!!x.major)),
+    'Checklist': state.schedule.flatMap(x => (x.tasks || []).map(t => [cell(t.id), cell(x.id), cell(t.title), !!t.done])),
+    'Công việc': state.todos.map(x => [x.id, x.title, x.category, x.priority, x.due, x.assignee, x.status, x.notes, x.origin].map(cell)),
+    'Nhóm khách': state.guestGroups.map((g, i) => [cell(g.id), cell(g.name), i + 1]),
+    'Khách mời': state.guestGroups.flatMap(g => g.guests.map(p => [cell(p.id), cell(g.id), cell(p.name), cell(p.phone), number(p.plus), p.rsvp || 'pending', number(p.checkedCount), cell(p.table), !!p.invited, cell(p.note)])),
+    'Ngân sách': state.budget.map(x => [cell(x.id), cell(x.name), cell(x.category), optionalMoney(x.estimate), optionalMoney(x.actual), optionalMoney(x.paid), cell(x.vendor), cell(x.due), cell(x.note)])
   });
   const matrixFor = state => Object.fromEntries(names.map(name => [name, [columns[name], ...rowsFor(state)[name].map((row, index) => [index + 1, ...row])]]));
   function parse(matrices, fallback) {
@@ -135,7 +137,8 @@
       const at = find(op.tab, op.id);
       if (op.type === 'add') {
         if (parents[op.tab] && find(parents[op.tab], str(op.row[1])) < 0) return {opId: op.opId, status: 'missing-parent'};
-        if (at < 0) out[op.tab].push([...op.row]); else out[op.tab][at] = [...op.row];
+        if (at >= 0) return {opId: op.opId, status: 'exists'};   // ID đã có: không ghi đè (lệnh gửi lại)
+        out[op.tab].push([...op.row]);
       } else if (op.type === 'update') {
         if (at < 0) return {opId: op.opId, status: 'missing'};
         const parentId = op.fields[dataColumns[op.tab][1]];

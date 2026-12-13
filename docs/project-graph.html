@@ -112,27 +112,27 @@ ol.flow li{margin:8px 0}
   <section id="p-flow" role="tabpanel" aria-labelledby="t-flow" hidden>
     <div class="grid">
       <div class="card">
-        <h2>Mở trang · <code>startSheet()</code> <span class="loc">app.js:571</span></h2>
+        <h2>Mở trang · <code>startSheet()</code> <span class="loc">app.js:584</span></h2>
         <ol class="flow">
           <li><code>index.html</code> nạp script theo thứ tự: config → schema → sync → stats → charts → xlsx → backups → app.</li>
-          <li><code>app.js:175</code> đọc <code>localStorage['wedding-planner-local-v1']</code> → <code>normalizeState()</code> (hỏng thì <code>defaultState()</code> và bỏ hàng đợi bản cũ), rồi <code>render()</code>.</li>
-          <li><code>loadSheet()</code> <span class="loc">app.js:576</span> → <code>SheetStore.connect()</code> <span class="loc">sheet-sync.js:88</span> → <code>GET /exec</code> → Apps Script <code>doGet()</code> trả <code>{matrices}</code>.</li>
+          <li><code>app.js:176</code> đọc <code>localStorage['wedding-planner-local-v1']</code> → <code>normalizeState()</code> (hỏng thì <code>defaultState()</code> và bỏ hàng đợi bản cũ), rồi <code>render()</code>.</li>
+          <li><code>loadSheet()</code> <span class="loc">app.js:589</span> → <code>SheetStore.connect()</code> <span class="loc">sheet-sync.js:91</span> → <code>GET /exec</code> → Apps Script <code>doGet()</code> trả <code>{matrices}</code>.</li>
           <li>Dữ liệu web = bản Sheet + lệnh còn chờ gửi (<code>view()</code> = <code>applyOps()</code> + <code>stateFromRows()</code>). Dữ liệu máy cũ khác Sheet → lưu bản sao, <b>không gửi lên Sheet</b>.</li>
           <li><code>flush()</code> gửi các lệnh còn trong hàng đợi (nếu có).</li>
         </ol>
-        <h2 style="margin-top:18px">Mỗi lần sửa · <code>update()</code> <span class="loc">app.js:211</span></h2>
+        <h2 style="margin-top:18px">Mỗi lần sửa · <code>update()</code> <span class="loc">app.js:212</span></h2>
         <ol class="flow">
           <li>Thao tác (click/submit) → <code>handleAction()</code> / <code>submitForm()</code> đổi <code>state</code> → <code>update()</code>.</li>
-          <li><code>update()</code> so <code>rowsFor(state)</code> với lần trước <b>theo ID</b> bằng <code>diffRows()</code> <span class="loc">sheet-schema.js:77</span> → lệnh <code>add</code> / <code>update</code> (chỉ các ô đổi) / <code>delete</code> → <code>persist()</code> → <code>render()</code> → <code>sheetStore.enqueue(lệnh)</code> (tab phụ: <code>SheetStore.append()</code>).</li>
-          <li><code>enqueue()</code> <span class="loc">sheet-sync.js:97</span> gộp lệnh chưa gửi của cùng một dòng (<code>compactOps()</code>), lưu vào <code>wedding-planner-sheet-ops-v1</code>, hẹn <code>flush()</code> sau 450 ms.</li>
+          <li><code>update()</code> so <code>rowsFor(state)</code> với lần trước <b>theo ID</b> bằng <code>diffRows()</code> <span class="loc">sheet-schema.js:79</span> → lệnh <code>add</code> / <code>update</code> (chỉ các ô đổi) / <code>delete</code> → <code>persist()</code> → <code>render()</code> → <code>sheetStore.enqueue(lệnh)</code> (tab phụ: <code>SheetStore.append()</code>).</li>
+          <li><code>enqueue()</code> <span class="loc">sheet-sync.js:100</span> gộp lệnh chưa gửi của cùng một dòng (<code>compactOps()</code>), lưu vào <code>wedding-planner-sheet-ops-v1</code>, hẹn <code>flush()</code> sau 450 ms.</li>
           <li><code>flush()</code>: gửi từng lượt ≤ 200 lệnh, đánh dấu <code>sent</code> trước khi gửi → <code>POST {ops}</code>.</li>
-          <li>Apps Script <code>doPost()</code> <span class="loc">Code.gs:198</span>: kiểm tra hết lệnh (<code>validateOp_</code>), khóa, bỏ qua <code>opId</code> đã làm (CacheService 6 giờ), <code>apply_()</code> tìm dòng theo ID: thêm cuối / ghi ô / <code>deleteRow</code> (xóa cha kèm con). Không có thao tác ghi lại cả tab.</li>
-          <li>Phản hồi <code>{results, matrices}</code> → bỏ lệnh đã gửi khỏi hàng đợi → <code>onRemote(view())</code> thay dữ liệu web. <code>missing</code> / <code>missing-parent</code> → báo người dùng.</li>
+          <li>Apps Script <code>doPost()</code> <span class="loc">Code.gs:224</span>: kiểm tra từng lệnh (<code>validateOp_</code>; lệnh sai thành <code>rejected</code>, lệnh khác vẫn ghi), khóa, bỏ qua <code>opId</code> đã làm (CacheService 6 giờ), <code>apply_()</code> tìm dòng theo ID và đọc lại ô ID trên Sheet (<code>locate_</code>): thêm cuối (ID đã có → <code>exists</code>, không ghi đè) / ghi ô / <code>deleteRow</code> (xóa cha kèm con). Ô bắt đầu bằng <code>=</code> được lưu thành chữ. Không có thao tác ghi lại cả tab.</li>
+          <li>Phản hồi <code>{results, matrices}</code> → bỏ lệnh đã gửi khỏi hàng đợi → <code>onRemote(view())</code> thay dữ liệu web. <code>missing</code> / <code>missing-parent</code> → báo người dùng; <code>rejected</code> → lưu bản sao trên máy rồi báo kèm lý do; <code>exists</code> / <code>duplicate</code> → không báo.</li>
         </ol>
         <h2 style="margin-top:18px">Thao tác thủ công trong Cài đặt</h2>
         <ul>
-          <li><b>Tải từ Sheets</b> → <code>reloadSheet()</code> <span class="loc">app.js:590</span>: tải lại Sheet, giữ lệnh chưa gửi rồi gửi tiếp.</li>
-          <li><b>Bỏ thay đổi chưa gửi</b> → <code>discardPending()</code> <span class="loc">app.js:603</span>: lưu bản sao, xóa hàng đợi, trở về bản Sheet.</li>
+          <li><b>Tải từ Sheets</b> → <code>reloadSheet()</code> <span class="loc">app.js:603</span>: tải lại Sheet, giữ lệnh chưa gửi rồi gửi tiếp.</li>
+          <li><b>Bỏ thay đổi chưa gửi</b> → <code>discardPending()</code> <span class="loc">app.js:621</span>: lưu bản sao, xóa hàng đợi, trở về bản Sheet.</li>
           <li><b>Khôi phục</b> bản sao / JSON → <code>update(true,{allowDelete:false})</code>: chỉ thêm/sửa. <b>Thêm dòng thiếu</b> → <code>addMissingFromBackup()</code> <span class="loc">app.js:412</span>: chỉ thêm.</li>
         </ul>
       </div>
@@ -158,7 +158,7 @@ ol.flow li{margin:8px 0}
   </section>
 
   <section id="p-data" role="tabpanel" aria-labelledby="t-data" hidden>
-    <p class="note">Mỗi tab có cột <code>STT</code> (công thức) ở A, ID/khóa ở B. Ánh xạ cột ↔ state ở <code>sheet-schema.js:32</code> (<code>rowsFor</code>) và <code>:42</code> (<code>parse</code>); kiểu ô ở <code>Code.gs:18–20</code>.</p>
+    <p class="note">Mỗi tab có cột <code>STT</code> (công thức) ở A, ID/khóa ở B. Ánh xạ cột ↔ state ở <code>sheet-schema.js:36</code> (<code>rowsFor</code>) và <code>:46</code> (<code>parse</code>); kiểu ô ở <code>Code.gs:18–20</code>.</p>
     <div class="cols-wrap" id="datacards"></div>
   </section>
 
@@ -227,19 +227,20 @@ const NODES=[
   role:'spreadsheetId + webAppUrl (/exec). URL công khai: ai có URL đều đọc/sửa được.',fns:[['SHEET_CONFIG',3,'']]},
  {id:'schema',file:'sheet-schema.js',layer:'sync',x:620,y:120,title:'sheet-schema.js',sub:'window.SheetSchema',
   role:'Sơ đồ 7 tab, chuyển state ↔ ma trận Sheet.',
-  fns:[['dataColumns / columns',8,'Tên cột; columns thêm STT'],['day',21,'ISO → YYYY-MM-DD'],['rowsFor',32,'state → dòng mỗi tab'],
-   ['matrixFor',41,'rowsFor + tiêu đề + STT'],['parse',44,'Ma trận → state, kiểm tra tiêu đề/ID/khóa ngoại'],['diffRows',77,'So hai bản theo ID → lệnh add/update/delete'],
-   ['compactOps',104,'Gộp lệnh chưa gửi của cùng dòng'],['applyOps',122,'Áp lệnh như Code.gs'],['stateFromRows',144,'Dòng → state']]},
+  fns:[['dataColumns / columns',8,'Tên cột; columns thêm STT'],['day',23,'ISO → YYYY-MM-DD'],['rowsFor',36,'state → dòng mỗi tab (ô thiếu → \'\')'],
+   ['matrixFor',45,'rowsFor + tiêu đề + STT'],['parse',46,'Ma trận → state, kiểm tra tiêu đề/ID/khóa ngoại'],['diffRows',79,'So hai bản theo ID → lệnh add/update/delete'],
+   ['compactOps',106,'Gộp lệnh chưa gửi của cùng dòng'],['applyOps',133,'Áp lệnh như Code.gs'],['stateFromRows',156,'Dòng → state']]},
  {id:'sync',file:'sheet-sync.js',layer:'sync',x:620,y:250,title:'sheet-sync.js',sub:'class SheetStore',
   role:'Hàng đợi lệnh theo ID; GET để đọc, POST {ops} để ghi; dữ liệu web = Sheet + lệnh chờ gửi.',
-  fns:[['append (static)',32,'Thêm lệnh vào hàng đợi chung'],['migrate',45,'Đổi hàng đợi bản cũ thành lệnh'],['view',85,'Sheet + lệnh chờ gửi'],
-   ['connect',88,'GET, không gửi gì'],['enqueue / kick',97,'Lưu lệnh, hẹn flush 450 ms'],['flush',129,'Gửi từng lượt ≤ 200 lệnh, thử lại khi lỗi mạng'],
-   ['flushOnExit',169,'keepalive khi rời trang'],['discardPending',116,'Bỏ hàng đợi']]},
+  fns:[['append (static)',32,'Thêm lệnh vào hàng đợi chung'],['migrate',46,'Đổi hàng đợi bản cũ thành lệnh'],['view',88,'Sheet + lệnh chờ gửi'],
+   ['connect',91,'GET, không gửi gì'],['enqueue / kick',100,'Lưu lệnh, hẹn flush 450 ms'],['flush',131,'Gửi từng lượt ≤ 200 lệnh, thử lại khi lỗi mạng, bỏ lệnh rejected'],
+   ['flushOnExit',176,'keepalive khi rời trang'],['discardPending',119,'Bỏ hàng đợi']]},
  {id:'gas',file:'apps-script/Code.gs',layer:'ext',x:620,y:400,title:'apps-script/Code.gs',sub:'Web App chạy quyền chủ Sheet',
   role:'Dán vào Apps Script, triển khai Web App "Bất kỳ ai". Sửa xong phải tạo phiên bản triển khai mới.',
-  fns:[['COLUMNS / BOOLEAN_COLS / NUMBER_COLS',7,'Phải khớp sheet-schema.js'],['output_',22,'JSON hoặc JSONP'],['matrix_ / value_',46,'Đọc tab, chuẩn hóa ô'],
-   ['snapshot_',69,'Đọc 7 tab có khóa'],['doGet',77,'Trả {matrices}'],['validateOp_',103,'Kiểm tra lệnh, chặn công thức "="'],
-   ['apply_',170,'Thêm/sửa ô/xóa theo ID, xóa cha kèm con'],['doPost',198,'POST {ops}: bỏ opId đã làm, ghi, trả {results, matrices}']]},
+  fns:[['COLUMNS / BOOLEAN_COLS / NUMBER_COLS',7,'Phải khớp sheet-schema.js'],['output_',22,'JSON hoặc JSONP'],['matrix_ / value_',48,'Đọc tab, chuẩn hóa ô, bỏ dấu \' trước =' ],
+   ['snapshot_',71,'Đọc 7 tab có khóa'],['doGet',79,'Trả {matrices}'],['cell_',93,'Ô chữ bắt đầu bằng = ghi kèm dấu \''],['validateOp_',107,'Kiểm tra một lệnh (sai → rejected)'],
+   ['locate_',144,'Tìm dòng theo ID, đọc lại ô ID trước khi ghi'],['append_',165,'Thêm cuối, chỉ dùng lại dòng trống, đọc lại dòng đích trước khi ghi'],
+   ['apply_',195,'Thêm (ID đã có → exists)/sửa ô/xóa theo ID, xóa cha kèm con'],['doPost',224,'POST {ops}: lỗi cấp yêu cầu, loại lệnh sai, bỏ opId đã làm, ghi, trả {results, matrices}']]},
  {id:'sheet',file:'',layer:'ext',x:620,y:510,title:'Google Sheets',sub:'7 tab dữ liệu',
   role:'Nguồn dữ liệu chính. Xem tab "Dữ liệu 7 tab".',fns:[]},
  {id:'tests',file:'tests/',layer:'test',x:40,y:400,title:'tests/*.cjs',sub:'npm test · node --test',

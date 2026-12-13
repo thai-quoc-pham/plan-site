@@ -197,7 +197,7 @@ const followerToast=()=>toast(`${FOLLOWER}. Hãy thao tác ở tab đó, hoặc 
 const backup=reason=>LocalBackups.add(localStorage,state,reason);
 const rowsDiffer=other=>{const a=SheetSchema.rowsFor(state),b=SheetSchema.rowsFor(other);return SheetSchema.names.some(name=>JSON.stringify(a[name])!==JSON.stringify(b[name]))};
 /* Sau mỗi lần gửi: dữ liệu web = bản Sheet vừa ghi + lệnh còn chờ gửi. */
-const onRemote=(next,notices)=>{state=normalizeState(next);previousRows=SheetSchema.rowsFor(state);persist();render();if(notices.length)toast(notices.join(' '),true)};
+const onRemote=(next,notices,info)=>{if(info?.rejected)backup('Trước khi bỏ thay đổi bị Google Sheets từ chối');state=normalizeState(next);previousRows=SheetSchema.rowsFor(state);persist();render();if(notices.length)toast(notices.join(' '),true)};
 const makeStore=()=>new SheetStore(setSyncStatus,()=>state,{onRemote});
 let sheetStore=makeStore();
 let previousRows=SheetSchema.rowsFor(state);
@@ -360,9 +360,15 @@ function renderTableSeating(){
  </div>`;
 }
 /* ---------------- Biểu mẫu và modal ---------------- */
-const inp=(name,label,value='',type='text',options={})=>`<div class="field-wrap ${options.wide?'wide':''}"><label class="label" for="f-${e(name)}">${e(label)}${options.required?' *':''}</label><input id="f-${e(name)}" class="field" name="${e(name)}" type="${e(type)}" value="${e(value)}" ${options.required?'required':''} ${options.min!=null?`min="${options.min}"`:''} ${options.max!=null?`max="${options.max}"`:''} ${options.step?`step="${e(options.step)}"`:''} ${options.placeholder?`placeholder="${e(options.placeholder)}"`:''}/>${options.help?`<div class="help">${e(options.help)}</div>`:''}</div>`;
-const sel=(name,label,value,opts,wide=false)=>`<div class="field-wrap ${wide?'wide':''}"><label for="f-${e(name)}" class="label">${e(label)}</label><select id="f-${e(name)}" name="${e(name)}" class="field">${escOpt(opts,value)}</select></div>`;
-const txt=(name,label,value='',placeholder='')=>`<div class="field-wrap wide"><label class="label" for="f-${e(name)}">${e(label)}</label><textarea id="f-${e(name)}" class="field" name="${e(name)}" rows="4" placeholder="${e(placeholder)}">${e(value)}</textarea></div>`;
+/* Giá trị từ Sheet sai định dạng ngày/giờ hiện thành ô chữ: ô date/time sẽ để trống và xóa mất giá trị khi lưu. */
+const DATE_RE=/^\d{4}-\d{2}-\d{2}$/,TIME_RE=/^\d{2}:\d{2}$/;
+const fieldType=(type,value)=>{const v=val(value);return (type==='date'&&v&&!DATE_RE.test(v))||(type==='time'&&v&&!TIME_RE.test(v))?'text':type};
+const inp=(name,label,value='',type='text',options={})=>`<div class="field-wrap ${options.wide?'wide':''}"><label class="label" for="f-${e(name)}">${e(label)}${options.required?' *':''}</label><input id="f-${e(name)}" class="field" name="${e(name)}" type="${e(fieldType(type,value))}" value="${e(value)}" ${['text','tel'].includes(fieldType(type,value))?'maxlength="500"':''} ${options.required?'required':''} ${options.min!=null?`min="${options.min}"`:''} ${options.max!=null?`max="${options.max}"`:''} ${options.step?`step="${e(options.step)}"`:''} ${options.placeholder?`placeholder="${e(options.placeholder)}"`:''}/>${options.help?`<div class="help">${e(options.help)}</div>`:''}</div>`;
+/* Giá trị lạ hay ô trống (vd. gõ tay trên Sheet) được thêm vào danh sách: không bị đổi thành lựa chọn đầu tiên khi lưu. */
+const withCurrent=(opts,value)=>{const v=val(value);return opts.some(([o])=>String(o)===v)?opts:v?[...opts,[v,v]]:[['','—'],...opts]};
+const sel=(name,label,value,opts,wide=false)=>`<div class="field-wrap ${wide?'wide':''}"><label for="f-${e(name)}" class="label">${e(label)}</label><select id="f-${e(name)}" name="${e(name)}" class="field">${escOpt(withCurrent(opts,value),val(value))}</select></div>`;
+/* max: chỉ ô ghi vào một ô Sheet; ô mỗi dòng thành một dòng Sheet (danh sách khách, việc cần làm) truyền 0. */
+const txt=(name,label,value='',placeholder='',max=5000)=>`<div class="field-wrap wide"><label class="label" for="f-${e(name)}">${e(label)}</label><textarea id="f-${e(name)}" class="field" name="${e(name)}" rows="4" ${max?`maxlength="${max}"`:''} placeholder="${e(placeholder)}">${e(value)}</textarea></div>`;
 const phoneLinks=phone=>{const d=String(phone||'').replace(/\D/g,'');if(d.length<8)return e(phone||'');return `${e(phone)}<span class="guest-links"><a href="tel:${d}" aria-label="Gọi ${e(phone)}">Gọi</a><a href="https://zalo.me/${d}" target="_blank" rel="noopener noreferrer" aria-label="Nhắn Zalo ${e(phone)}">Zalo</a></span>`};
 const groupOptions=()=>state.guestGroups.map(g=>[g.id,g.name]);
 function showModal(title,subtitle,fields,formType,editId='',large=false,submitLabel='Lưu thay đổi'){
@@ -373,7 +379,7 @@ const closeModal=()=>{modal=null;$('#modal-root').innerHTML=''};
 function openSchedule(id0){
  const x=findById(state.schedule,id0)||{date:state.meta.weddingDate,start:'08:00',end:'',title:'',kind:'Lễ gia tiên',venue:'',owner:'',status:'planned',notes:'',tasks:[],major:false};
  showModal(id0?'Chỉnh sửa lịch trình':'Thêm sự kiện','Mỗi mốc nên có thời gian, quy trình và việc cần làm cụ thể.',
- inp('title','Tên sự kiện',x.title,'text',{required:true,wide:true,placeholder:'VD: Đón khách tại nhà hàng'})+inp('date','Ngày tổ chức',x.date,'date',{required:true})+sel('kind','Loại sự kiện',x.kind,SCHEDULE_TYPES.map(t=>[t,t]))+inp('start','Bắt đầu',x.start,'time',{required:true})+inp('end','Kết thúc',x.end,'time')+inp('venue','Địa điểm',x.venue,'text',{wide:true,placeholder:'Nhà hàng, địa chỉ hoặc phòng tiệc'})+inp('owner','Người phụ trách',x.owner,'text',{placeholder:'VD: Anh A / MC / Wedding planner'})+sel('status','Trạng thái',x.status,Object.entries(EVENT_STATES))+sel('major','Mốc chính',x.major?'yes':'no',[['no','Không'],['yes','Có']])+txt('notes','Ghi chú / trình tự nghi lễ',x.notes,'VD: 1. MC khai mạc\n2. Trao nhẫn...')+txt('taskLines','Việc cần làm trong mốc (mỗi dòng một việc)',(x.tasks||[]).map(t=>t.title).join('\n'),'VD: Kiểm tra hoa cưới\nĐón ekip makeup'),
+ inp('title','Tên sự kiện',x.title,'text',{required:true,wide:true,placeholder:'VD: Đón khách tại nhà hàng'})+inp('date','Ngày tổ chức',x.date,'date',{required:true})+sel('kind','Loại sự kiện',x.kind,SCHEDULE_TYPES.map(t=>[t,t]))+inp('start','Bắt đầu',x.start,'time',{required:true})+inp('end','Kết thúc',x.end,'time')+inp('venue','Địa điểm',x.venue,'text',{wide:true,placeholder:'Nhà hàng, địa chỉ hoặc phòng tiệc'})+inp('owner','Người phụ trách',x.owner,'text',{placeholder:'VD: Anh A / MC / Wedding planner'})+sel('status','Trạng thái',x.status,Object.entries(EVENT_STATES))+sel('major','Mốc chính',x.major?'yes':'no',[['no','Không'],['yes','Có']])+txt('notes','Ghi chú / trình tự nghi lễ',x.notes,'VD: 1. MC khai mạc\n2. Trao nhẫn...')+txt('taskLines','Việc cần làm trong mốc (mỗi dòng một việc)',(x.tasks||[]).map(t=>t.title).join('\n'),'VD: Kiểm tra hoa cưới\nĐón ekip makeup',0),
  'schedule',id0||'',true);
 }
 function openTodo(id0){
@@ -396,7 +402,7 @@ function openGuest(groupId,guestId){
  'guest',(groupId||'')+'|'+(guestId||''));
 }
 function openBulkGuests(){
- showModal('Thêm nhiều khách','Dán danh sách: mỗi dòng một khách. Hỗ trợ tên +2, ghi chú.',sel('groupId','Thêm vào nhóm',state.guestGroups[0]?.id||'',groupOptions(),true)+txt('lines','Danh sách tên (mỗi dòng một khách)','','Nguyễn Văn A +2, bạn đại học\nTrần Thị B\nLê Văn C +1, ăn chay'),'bulk','','', 'Thêm khách');
+ showModal('Thêm nhiều khách','Dán danh sách: mỗi dòng một khách. Hỗ trợ tên +2, ghi chú.',sel('groupId','Thêm vào nhóm',state.guestGroups[0]?.id||'',groupOptions(),true)+txt('lines','Danh sách tên (mỗi dòng một khách)','','Nguyễn Văn A +2, bạn đại học\nTrần Thị B\nLê Văn C +1, ăn chay',0),'bulk','','', 'Thêm khách');
 }
 const backupTime=at=>new Intl.DateTimeFormat('vi-VN',{hour:'2-digit',minute:'2-digit',day:'2-digit',month:'2-digit',year:'numeric'}).format(new Date(at));
 function backupSection(){
@@ -467,19 +473,20 @@ async function submitForm(ev){
  ev.preventDefault();const f=ev.target,kind=f.dataset.form,oldId=f.dataset.id||'',data=readForm(f);
  try{
   if(kind==='schedule'){
-   if(data.end&&data.end<data.start){toast('Giờ kết thúc phải sau giờ bắt đầu.',true);return}
-   const prev=findById(state.schedule,oldId),tasks=(data.taskLines||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean).map(title=>{const old=(prev?.tasks||[]).find(t=>t.title===title);return old?{...old}:{id:id(),title,done:false}});const {taskLines,...fields}=data;const next={...fields,id:oldId||id(),tasks,major:data.major==='yes'};if(oldId){const idx=state.schedule.findIndex(x=>x.id===oldId);if(idx>=0)state.schedule[idx]=next}else state.schedule.push(next);
+   if(TIME_RE.test(data.start)&&TIME_RE.test(data.end)&&data.end<data.start){toast('Giờ kết thúc phải sau giờ bắt đầu.',true);return}
+   const prev=findById(state.schedule,oldId),tasks=(data.taskLines||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean).map(title=>{const old=(prev?.tasks||[]).find(t=>t.title===title);return old?{...old}:{id:id(),title,done:false}});const {taskLines,...fields}=data;const next={...(prev||{}),...fields,id:oldId||id(),tasks,major:data.major==='yes'};if(oldId){const idx=state.schedule.findIndex(x=>x.id===oldId);if(idx>=0)state.schedule[idx]=next}else state.schedule.push(next);
   }else if(kind==='todo'){
-   const next={...data,id:oldId||id()};if(oldId){const idx=state.todos.findIndex(x=>x.id===oldId);if(idx>=0)state.todos[idx]=next}else state.todos.push(next);
+   // Giữ các cột không có trên form (vd. Nguồn).
+   const next={...(findById(state.todos,oldId)||{}),...data,id:oldId||id()};if(oldId){const idx=state.todos.findIndex(x=>x.id===oldId);if(idx>=0)state.todos[idx]=next}else state.todos.push(next);
   }else if(kind==='budget'){
-   const next={...data,id:oldId||id(),estimate:optionalMoney(data.estimate),actual:optionalMoney(data.actual),paid:optionalMoney(data.paid)};
+   const next={...(findById(state.budget,oldId)||{}),...data,id:oldId||id(),estimate:optionalMoney(data.estimate),actual:optionalMoney(data.actual),paid:optionalMoney(data.paid)};
    if(next.actual!==''&&next.paid!==''&&next.paid>next.actual){toast('Đã thanh toán lớn hơn chi phí thực tế. Vui lòng kiểm tra.',true);return}
    if(oldId){const idx=state.budget.findIndex(x=>x.id===oldId);if(idx>=0)state.budget[idx]=next}else state.budget.push(next);
   }else if(kind==='guest'){
    const [oldGroupId,guestId]=oldId.split('|');const {group,guest}=findGuest(oldGroupId,guestId);
    const target=state.guestGroups.find(g=>g.id===data.groupId);if(!target)throw Error('Không tìm thấy nhóm khách.');
    const plus=Math.min(999,Math.floor(nonneg(data.plus))),count=Math.min(1+plus,nonneg(data.checkedCount));
-   const next={id:guestId||id(),name:data.name.trim(),phone:data.phone,plus,rsvp:data.rsvp,checkedCount:data.rsvp==='no'?0:count,table:data.table.trim(),invited:data.invited==='yes',note:data.note};
+   const next={...(guest||{}),id:guestId||id(),name:data.name.trim(),phone:data.phone,plus,rsvp:data.rsvp,checkedCount:data.rsvp==='no'?0:count,table:data.table.trim(),invited:data.invited==='yes',note:data.note};
    if(guest){group.guests=group.guests.filter(x=>x.id!==guestId)}target.guests.push(next);
   }else if(kind==='bulk'){
    const g=state.guestGroups.find(x=>x.id===data.groupId);if(!g)throw Error('Chưa có nhóm khách.');

@@ -40,6 +40,8 @@ const HEADERS = Object.fromEntries(NAMES.map(name => [name, ['STT'].concat(COLUM
       const pattern = name === 'Lịch trình' && (column === 2 || column === 3) ? 'HH:mm' : 'yyyy-MM-dd';
       return Utilities.formatDate(value, Session.getScriptTimeZone(), pattern);
     }
+    // Ô bắt đầu bằng = được ghi kèm dấu ' (để Sheets coi là chữ); khi đọc thì bỏ dấu đó, dù Sheets giữ hay ẩn nó.
+    if (typeof value === 'string' && value.startsWith("'=")) return value.slice(1);
     return value == null ? '' : value;
   }
 
@@ -81,18 +83,17 @@ function dataRows_(matrix) {
   }
 
   // ---- Ghi theo lệnh: mỗi lệnh chỉ đụng các dòng có đúng ID, không bao giờ xóa hay ghi lại cả tab. ----
-  // {opId, type:'add', tab, id, row} thêm cuối (ID đã có thì ghi đè dòng đó)
+  // {opId, type:'add', tab, id, row} thêm cuối; ID đã có thì không ghi gì, trả 'exists'
   // {opId, type:'update', tab, id, fields:{tên cột: giá trị}} chỉ ghi các ô nêu tên; không có ID thì trả 'missing'
   // {opId, type:'delete', tab, id} xóa dòng; xóa sự kiện/nhóm thì xóa luôn checklist/khách của nó
   const PARENTS = {'Checklist':'Lịch trình','Khách mời':'Nhóm khách'};
   const CHILDREN = {'Lịch trình':'Checklist','Nhóm khách':'Khách mời'};
-  const MAX_OPS = 500, MAX_DELETES = 50, OP_TTL = 21600;   // opId đã làm được nhớ 6 giờ: gửi lại không làm lần hai
+  const MAX_OPS = 500, MAX_DELETES = 50, OP_TTL = 21600;   // MAX_DELETES đếm lệnh xóa hợp lệ; opId đã làm được nhớ 6 giờ: gửi lại không làm lần hai
 
   function cell_(value) {
     if (typeof value === 'string') {
       if (value.length > 10000) throw new Error('Một ô có quá nhiều ký tự.');
-      if (value.startsWith('=')) throw new Error('Nội dung bắt đầu bằng dấu = không được chấp nhận.');
-      return value;
+      return value.startsWith('=') ? "'" + value : value;   // lưu thành chữ, không thành công thức
     }
     if (typeof value === 'number' && Number.isFinite(value)) return value;
     if (typeof value === 'boolean') return value;
@@ -100,9 +101,10 @@ function dataRows_(matrix) {
     throw new Error('Kiểu dữ liệu không hợp lệ.');
   }
 
+  const validOpId_ = op => !!op && typeof op === 'object' && typeof op.opId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(op.opId);
+
+  // Ném lỗi nếu lệnh sai; doPost chỉ loại riêng lệnh đó (status 'rejected'), các lệnh khác vẫn được ghi.
   function validateOp_(op) {
-    if (!op || typeof op !== 'object') throw new Error('Lệnh không hợp lệ.');
-    if (typeof op.opId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(op.opId)) throw new Error('Mã lệnh không hợp lệ.');
     if (!NAMES.includes(op.tab)) throw new Error('Tên tab không hợp lệ.');
     if (typeof op.id !== 'string' || !op.id.trim() || op.id.length > 200 || op.id.startsWith('=')) throw new Error('ID không hợp lệ ở tab ' + op.tab);
     const columns = COLUMNS[op.tab], clean = {opId:op.opId, type:op.type, tab:op.tab, id:op.id};
@@ -137,6 +139,17 @@ function dataRows_(matrix) {
     return found;
   }
 
+  // Tìm các dòng có ID ở cột `column` rồi đọc lại ô ID trên Sheet: người sửa tay có thể đã chèn, xóa hay sắp xếp dòng
+  // sau khi tab được đọc (khóa của script không chặn được họ). Lệch thì đọc lại cả tab và tìm lại một lần.
+  function locate_(book, tabs, name, id, column) {
+    column = column || 0;
+    for (let attempt = 0; ; attempt++) {
+      const t = tab_(book, tabs, name), found = indexes_(t, id, column);
+      if (attempt || found.every(index => String(t.sheet.getRange(index + 2, t.first + column).getValue()) === id)) return found;
+      delete tabs[name];
+    }
+  }
+
   // Cột chữ ghi dạng văn bản, để Sheets không đổi "0901234567" thành 901234567 hay tự đổi chuỗi ngày.
   function textFormat_(t, sheetRow, columns) {
     const ranges = columns.filter(column => column !== BOOLEAN_COLS[t.name] && !(NUMBER_COLS[t.name] || []).includes(column))
@@ -144,19 +157,31 @@ function dataRows_(matrix) {
     if (ranges.length) t.sheet.getRangeList(ranges).setNumberFormat('@');
   }
 
-  function append_(t, row) {
-    let index = t.rows.length;
-    while (index > 0 && !String(t.rows[index - 1][0]).trim()) index--;   // dòng trống cuối tab (chỉ còn hộp kiểm) được dùng lại
-    const sheetRow = index + 2, max = t.sheet.getMaxRows();
-    if (sheetRow > max) {
-      t.sheet.insertRowsAfter(max, sheetRow - max);
-      if (t.serial) t.sheet.getRange(max + 1, 1, sheetRow - max, 1).setFormulas(Array.from({length:sheetRow - max}, (_, i) =>
-        ['=IFERROR(COUNTA($B$2:B' + (max + 1 + i) + ')/(B' + (max + 1 + i) + '<>""))']));
+  const blank_ = value => value === '' || value === false;   // ô trống hoặc hộp kiểm chưa đánh dấu
+
+  // Thêm cuối tab. Dòng đích được đọc lại ngay trước khi ghi: người sửa tay có thể vừa chèn hay thêm dòng sau khi tab
+  // được đọc. Không còn trống thì đọc lại tab và tính lại; vẫn lệch thì báo bận để web tự gửi lại (lệnh đã ghi trong lượt
+  // này không bị làm lần hai: thêm → exists, sửa/xóa ghi lại y như cũ).
+  function append_(book, tabs, name, row) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const t = tab_(book, tabs, name);
+      let index = t.rows.length;
+      // Chỉ dùng lại dòng cuối thật sự trống; dòng gõ tay chưa có ID được giữ.
+      while (index > 0 && t.rows[index - 1].every(blank_)) index--;
+      const sheetRow = index + 2, max = t.sheet.getMaxRows();
+      if (sheetRow <= max && !t.sheet.getRange(sheetRow, t.first, 1, row.length).getValues()[0].every(blank_)) { delete tabs[name]; continue; }
+      if (sheetRow > max) {
+        t.sheet.insertRowsAfter(max, sheetRow - max);
+        if (t.serial) t.sheet.getRange(max + 1, 1, sheetRow - max, 1).setFormulas(Array.from({length:sheetRow - max}, (_, i) =>
+          ['=IFERROR(COUNTA($B$2:B' + (max + 1 + i) + ')/(B' + (max + 1 + i) + '<>""))']));
+      }
+      if (BOOLEAN_COLS[t.name]) t.sheet.getRange(sheetRow, t.first + BOOLEAN_COLS[t.name] - 1).insertCheckboxes();
+      textFormat_(t, sheetRow, row.map((_, i) => i + 1));
+      t.sheet.getRange(sheetRow, t.first, 1, row.length).setValues([row]);
+      t.rows[index] = row.slice();
+      return;
     }
-    if (BOOLEAN_COLS[t.name]) t.sheet.getRange(sheetRow, t.first + BOOLEAN_COLS[t.name] - 1).insertCheckboxes();
-    textFormat_(t, sheetRow, row.map((_, i) => i + 1));
-    t.sheet.getRange(sheetRow, t.first, 1, row.length).setValues([row]);
-    t.rows[index] = row.slice();
+    throw new Error('Sheet đang được cập nhật, vui lòng thử lại.');
   }
 
   function deleteRows_(t, list) {
@@ -168,16 +193,16 @@ function dataRows_(matrix) {
   }
 
   function apply_(book, tabs, op) {
-    const t = tab_(book, tabs, op.tab), found = indexes_(t, op.id), parent = PARENTS[op.tab];
+    const parent = PARENTS[op.tab];
     if (op.type === 'add') {
       if (parent && !indexes_(tab_(book, tabs, parent), String(op.row[1])).length) return 'missing-parent';
-      if (!found.length) { append_(t, op.row); return 'ok'; }
-      textFormat_(t, found[0] + 2, op.row.map((_, i) => i + 1));
-      t.sheet.getRange(found[0] + 2, t.first, 1, op.row.length).setValues([op.row]);
-      t.rows[found[0]] = op.row.slice();
+      // ID đã có: lệnh gửi lại (có thể sau nhiều giờ) không được ghi đè dữ liệu mới hơn trên Sheet.
+      if (locate_(book, tabs, op.tab, op.id).length) return 'exists';
+      append_(book, tabs, op.tab, op.row);
       return 'ok';
     }
     if (op.type === 'update') {
+      const found = locate_(book, tabs, op.tab, op.id), t = tabs[op.tab];
       if (!found.length) return 'missing';
       const parentColumn = COLUMNS[op.tab][1];
       if (parent && parentColumn in op.fields && !indexes_(tab_(book, tabs, parent), String(op.fields[parentColumn])).length) return 'missing-parent';
@@ -190,8 +215,9 @@ function dataRows_(matrix) {
       return 'ok';
     }
     const child = CHILDREN[op.tab];
-    if (child) { const c = tab_(book, tabs, child); deleteRows_(c, indexes_(c, op.id, 1)); }
-    deleteRows_(t, found);
+    if (child) { const list = locate_(book, tabs, child, op.id, 1); deleteRows_(tabs[child], list); }
+    // Tìm dòng cha sau khi xóa xong dòng con, để khoảng hở giữa lúc kiểm tra và lúc xóa là nhỏ nhất.
+    const list = locate_(book, tabs, op.tab, op.id); deleteRows_(tabs[op.tab], list);
     return 'ok';
   }
 
@@ -205,14 +231,20 @@ function dataRows_(matrix) {
       if (request.changes) throw new Error('Trang web đang là bản cũ. Hãy tải lại trang rồi thử lại.');
       if (!Array.isArray(request.ops) || !request.ops.length) throw new Error('Không có lệnh nào để ghi.');
       if (request.ops.length > MAX_OPS) throw new Error('Quá nhiều lệnh trong một lần gửi.');
-      const ops = request.ops.map(validateOp_);   // kiểm tra hết trước khi ghi
+      if (!request.ops.every(validOpId_)) throw new Error('Mã lệnh không hợp lệ.');
+      if (new Set(request.ops.map(op => op.opId)).size !== request.ops.length) throw new Error('Trùng mã lệnh.');
+      // Kiểm tra hết trước khi ghi. Lệnh sai không chặn cả lượt: nó bị loại riêng để hàng đợi trên web không bị kẹt.
+      const ops = request.ops.map(op => {
+        try { return validateOp_(op); }
+        catch (error) { return {opId:op.opId, rejected:String(error.message || error)}; }
+      });
       if (ops.filter(op => op.type === 'delete').length > MAX_DELETES) throw new Error('Quá nhiều lệnh xóa trong một lần gửi.');
-      if (new Set(ops.map(op => op.opId)).size !== ops.length) throw new Error('Trùng mã lệnh.');
       if (!lock.tryLock(30000)) throw new Error('Sheet đang được cập nhật, vui lòng thử lại.');
       const cache = CacheService.getScriptCache();
       const done = cache.getAll(ops.map(op => 'op:' + op.opId)) || {};
       const book = SpreadsheetApp.openById(SPREADSHEET_ID), tabs = {};
-      const results = ops.map(op => ({opId:op.opId, status:done['op:' + op.opId] ? 'duplicate' : apply_(book, tabs, op)}));
+      const results = ops.map(op => op.rejected ? {opId:op.opId, status:'rejected', error:op.rejected}
+        : {opId:op.opId, status:done['op:' + op.opId] ? 'duplicate' : apply_(book, tabs, op)});
       SpreadsheetApp.flush();
       cache.putAll(Object.fromEntries(ops.map(op => ['op:' + op.opId, '1'])), OP_TTL);
       return output_({ok:true, results, matrices:read_(book)});
