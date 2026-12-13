@@ -40,6 +40,8 @@ const HEADERS = Object.fromEntries(NAMES.map(name => [name, ['STT'].concat(COLUM
       const pattern = name === 'Lịch trình' && (column === 2 || column === 3) ? 'HH:mm' : 'yyyy-MM-dd';
       return Utilities.formatDate(value, Session.getScriptTimeZone(), pattern);
     }
+    // Ô bắt đầu bằng = được ghi kèm dấu ' (để Sheets coi là chữ); khi đọc thì bỏ dấu đó, dù Sheets giữ hay ẩn nó.
+    if (typeof value === 'string' && value.startsWith("'=")) return value.slice(1);
     return value == null ? '' : value;
   }
 
@@ -86,13 +88,12 @@ function dataRows_(matrix) {
   // {opId, type:'delete', tab, id} xóa dòng; xóa sự kiện/nhóm thì xóa luôn checklist/khách của nó
   const PARENTS = {'Checklist':'Lịch trình','Khách mời':'Nhóm khách'};
   const CHILDREN = {'Lịch trình':'Checklist','Nhóm khách':'Khách mời'};
-  const MAX_OPS = 500, MAX_DELETES = 50, OP_TTL = 21600;   // opId đã làm được nhớ 6 giờ: gửi lại không làm lần hai
+  const MAX_OPS = 500, MAX_DELETES = 50, OP_TTL = 21600;   // MAX_DELETES đếm lệnh xóa hợp lệ; opId đã làm được nhớ 6 giờ: gửi lại không làm lần hai
 
   function cell_(value) {
     if (typeof value === 'string') {
       if (value.length > 10000) throw new Error('Một ô có quá nhiều ký tự.');
-      if (value.startsWith('=')) throw new Error('Nội dung bắt đầu bằng dấu = không được chấp nhận.');
-      return value;
+      return value.startsWith('=') ? "'" + value : value;   // lưu thành chữ, không thành công thức
     }
     if (typeof value === 'number' && Number.isFinite(value)) return value;
     if (typeof value === 'boolean') return value;
@@ -100,9 +101,10 @@ function dataRows_(matrix) {
     throw new Error('Kiểu dữ liệu không hợp lệ.');
   }
 
+  const validOpId_ = op => !!op && typeof op === 'object' && typeof op.opId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(op.opId);
+
+  // Ném lỗi nếu lệnh sai; doPost chỉ loại riêng lệnh đó (status 'rejected'), các lệnh khác vẫn được ghi.
   function validateOp_(op) {
-    if (!op || typeof op !== 'object') throw new Error('Lệnh không hợp lệ.');
-    if (typeof op.opId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(op.opId)) throw new Error('Mã lệnh không hợp lệ.');
     if (!NAMES.includes(op.tab)) throw new Error('Tên tab không hợp lệ.');
     if (typeof op.id !== 'string' || !op.id.trim() || op.id.length > 200 || op.id.startsWith('=')) throw new Error('ID không hợp lệ ở tab ' + op.tab);
     const columns = COLUMNS[op.tab], clean = {opId:op.opId, type:op.type, tab:op.tab, id:op.id};
@@ -205,14 +207,20 @@ function dataRows_(matrix) {
       if (request.changes) throw new Error('Trang web đang là bản cũ. Hãy tải lại trang rồi thử lại.');
       if (!Array.isArray(request.ops) || !request.ops.length) throw new Error('Không có lệnh nào để ghi.');
       if (request.ops.length > MAX_OPS) throw new Error('Quá nhiều lệnh trong một lần gửi.');
-      const ops = request.ops.map(validateOp_);   // kiểm tra hết trước khi ghi
+      if (!request.ops.every(validOpId_)) throw new Error('Mã lệnh không hợp lệ.');
+      if (new Set(request.ops.map(op => op.opId)).size !== request.ops.length) throw new Error('Trùng mã lệnh.');
+      // Kiểm tra hết trước khi ghi. Lệnh sai không chặn cả lượt: nó bị loại riêng để hàng đợi trên web không bị kẹt.
+      const ops = request.ops.map(op => {
+        try { return validateOp_(op); }
+        catch (error) { return {opId:op.opId, rejected:String(error.message || error)}; }
+      });
       if (ops.filter(op => op.type === 'delete').length > MAX_DELETES) throw new Error('Quá nhiều lệnh xóa trong một lần gửi.');
-      if (new Set(ops.map(op => op.opId)).size !== ops.length) throw new Error('Trùng mã lệnh.');
       if (!lock.tryLock(30000)) throw new Error('Sheet đang được cập nhật, vui lòng thử lại.');
       const cache = CacheService.getScriptCache();
       const done = cache.getAll(ops.map(op => 'op:' + op.opId)) || {};
       const book = SpreadsheetApp.openById(SPREADSHEET_ID), tabs = {};
-      const results = ops.map(op => ({opId:op.opId, status:done['op:' + op.opId] ? 'duplicate' : apply_(book, tabs, op)}));
+      const results = ops.map(op => op.rejected ? {opId:op.opId, status:'rejected', error:op.rejected}
+        : {opId:op.opId, status:done['op:' + op.opId] ? 'duplicate' : apply_(book, tabs, op)});
       SpreadsheetApp.flush();
       cache.putAll(Object.fromEntries(ops.map(op => ['op:' + op.opId, '1'])), OP_TTL);
       return output_({ok:true, results, matrices:read_(book)});

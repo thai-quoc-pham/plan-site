@@ -104,24 +104,37 @@ test('gửi lại cùng opId: duplicate, không làm lần hai',()=>{
   assert.deepEqual(rows('Công việc').map(r=>r[0]),['t1','t2'],'không hồi sinh dòng đã xóa');
 });
 
-test('từ chối cả lượt khi dữ liệu sai, trước khi ghi bất cứ gì',()=>{
+test('từ chối cả lượt khi chính yêu cầu sai, trước khi ghi bất cứ gì',()=>{
   seeded();const before=JSON.stringify(data);
   const bad=[
     {changes:{'Công việc':[]},expected:{}},
     {ops:[]},
-    {ops:[op('add','Công việc','t5',{row:todoRow('t5','Ok')}),op('add','Công việc','t6',{row:todoRow('t6','=IMPORTXML("x","y")')})]},
-    {ops:[op('add','Tab lạ','x',{row:[]})]},
-    {ops:[op('add','Công việc','t7',{row:['t7']})]},
-    {ops:[op('add','Công việc','t8',{row:todoRow('khac','Sai ID')})]},
-    {ops:[op('update','Công việc','t1',{fields:{'ID':'doi-id'}})]},
-    {ops:[op('update','Công việc','t1',{fields:{'Cột lạ':1}})]},
-    {ops:[op('drop','Công việc','t1')]},
     {ops:Array.from({length:51},(_,i)=>op('delete','Công việc','x'+i))},
     {ops:Array.from({length:501},(_,i)=>op('update','Công việc','t1',{fields:{'Công việc':'v'+i}}))},
-    {ops:[{...op('delete','Công việc','t1'),opId:'trung'},{...op('delete','Công việc','t2'),opId:'trung'}]}];
+    {ops:[{...op('delete','Công việc','t1'),opId:'trung'},{...op('delete','Công việc','t2'),opId:'trung'}]},
+    {ops:[{...op('delete','Công việc','t1'),opId:'có dấu cách'}]}];
   for(const body of bad){const result=post(body);assert.equal(result.ok,false,JSON.stringify(body).slice(0,80));assert.equal(JSON.stringify(data),before)}
   assert.match(post(bad[0]).error,/tải lại trang/);
-  assert.match(post(bad[2]).error,/dấu =/);
+});
+
+test('lệnh sai chỉ loại lệnh đó, lệnh khác vẫn ghi',()=>{
+  seeded();
+  const result=post({ops:[op('update','Công việc','t1',{fields:{'Trạng thái':'done'}}),op('update','Công việc','t2',{fields:{'Ghi chú':'x'.repeat(10001)}}),
+    op('add','Tab lạ','x',{row:[]}),op('update','Công việc','t1',{fields:{'Cột lạ':1}}),op('add','Công việc','t7',{row:['t7']}),
+    op('add','Công việc','t8',{row:todoRow('khac','Sai ID')}),op('update','Công việc','t1',{fields:{'ID':'doi-id'}}),op('drop','Công việc','t1')]});
+  assert.equal(result.ok,true);
+  assert.deepEqual(result.results.map(r=>r.status),['ok','rejected','rejected','rejected','rejected','rejected','rejected','rejected']);
+  for(const r of result.results.slice(1))assert.ok(typeof r.error==='string'&&r.error.length>0,'có lý do từ chối');
+  assert.deepEqual(rows('Công việc').map(r=>r[0]+':'+r[6]+':'+r[7]),['t1:done:','t2:open:']);
+});
+
+test('chuỗi bắt đầu bằng = được lưu thành chữ và đọc lại nguyên vẹn',()=>{
+  seeded();
+  const result=post({ops:[op('add','Công việc','t5',{row:todoRow('t5','=)) vui')}),op('update','Công việc','t1',{fields:{'Ghi chú':'=IMPORTXML("x","y")'}})]});
+  assert.deepEqual(result.results.map(r=>r.status),['ok','ok']);
+  assert.ok(data['Công việc'].some(r=>r[2]==="'=)) vui"),'ô trên Sheet có dấu \' đứng trước');
+  assert.equal(rows('Công việc')[2][1],'=)) vui');assert.equal(rows('Công việc')[0][7],'=IMPORTXML("x","y")');
+  assert.equal(result.matrices['Công việc'][3][2],'=)) vui','phản hồi sau khi ghi cũng đọc lại nguyên vẹn');
 });
 
 test('tab cấu trúc cũ (không có cột STT) vẫn ghi đúng cột',()=>{
