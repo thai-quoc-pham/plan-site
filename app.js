@@ -573,10 +573,16 @@ function seedBudget(){
 }
 /* ---------------- Event delegation ---------------- */
 function getActElement(ev){return ev.target.closest('[data-action]')}
+/* Chặn thêm trùng: bộ gõ tiếng Việt (EVKey, OpenKey…) có thể gửi Enter lần hai, đưa lại đúng tên vừa thêm vào ô mới.
+ * Cùng nhóm, cùng tên trong khoảng này thì bỏ qua và xóa ô; gõ tay không thể thêm hai khách trùng tên nhanh như vậy. */
+const QUICK_REPEAT_MS=600;let lastQuick={group:'',name:'',at:0};
 function doQuick(groupId){
  const input=$(`input[data-action="quick-guest"][data-group="${CSS.escape(groupId)}"]`),person=parseGuestLine(input?.value);
  if(!person){toast('Nhập tên khách trước khi thêm.',true);input?.focus();return}
  const g=state.guestGroups.find(x=>x.id===groupId);if(!g)return;
+ const now=Date.now();
+ if(lastQuick.group===groupId&&lastQuick.name===person.name&&now-lastQuick.at<QUICK_REPEAT_MS){if(input)input.value='';return}
+ lastQuick={group:groupId,name:person.name,at:now};
  g.guests.push(person);update();const again=$(`input[data-action="quick-guest"][data-group="${CSS.escape(groupId)}"]`);again?.focus();toast(`Đã thêm ${person.name}.`);
 }
 function removePrompt(thing){return window.confirm(`Bạn chắc chắn muốn xóa ${thing}? Hành động không thể hoàn tác (trừ khi đã sao lưu JSON).`)}
@@ -700,7 +706,8 @@ document.addEventListener('input',ev=>{
 });
 document.addEventListener('keydown',ev=>{
  if(ev.key==='Escape'&&modal){closeModal();return}
- if(ev.key==='Enter'&&ev.target.dataset.action==='quick-guest'){ev.preventDefault();doQuick(ev.target.dataset.group)}
+ // Enter lúc bộ gõ đang ghép chữ (isComposing, hoặc mã 229 trên Safari) chỉ để chốt chữ, chưa thêm khách.
+ if(ev.key==='Enter'&&ev.target.dataset.action==='quick-guest'){if(ev.isComposing||ev.keyCode===229)return;ev.preventDefault();doQuick(ev.target.dataset.group)}
  if(ev.key==='Enter'&&ev.target.dataset.action==='rename-group'){ev.preventDefault();ev.target.blur()}
 });
 document.addEventListener('submit',ev=>{if(ev.target.id==='editor-form')submitForm(ev)});
