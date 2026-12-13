@@ -84,8 +84,8 @@ test('applyOps theo đúng quy tắc của Code.gs',()=>{
     {opId:'5',type:'delete',tab:'Ngân sách',id:'khong-co'},
     {opId:'6',type:'update',tab:'Công việc',id:'t2',fields:{'Trạng thái':'done'}}];
   const {rows:out,results}=applyOps(rows,ops);
-  assert.deepEqual(results.map(r=>r.status),['ok','missing','ok','missing-parent','ok','ok']);
-  assert.equal(out['Công việc'].length,2);assert.equal(out['Công việc'][0][1],'Ghi đè');assert.equal(out['Công việc'][1][6],'done');
+  assert.deepEqual(results.map(r=>r.status),['exists','missing','ok','missing-parent','ok','ok']);
+  assert.equal(out['Công việc'].length,2);assert.equal(out['Công việc'][0][1],'Việc 1','add trùng ID không ghi đè');assert.equal(out['Công việc'][1][6],'done');
   assert.deepEqual(out['Nhóm khách'].map(r=>r[0]),['g2']);assert.deepEqual(out['Khách mời'],[]);
   assert.equal(rows['Công việc'][0][1],'Việc 1','không sửa dữ liệu đầu vào');
   const back=stateFromRows(out,base());

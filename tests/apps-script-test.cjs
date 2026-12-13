@@ -16,7 +16,10 @@ function makeSheet(name){
     deleteRow(row){assert.ok(row>=2,'không xóa dòng tiêu đề');this.deleted.push(row);data[name].splice(row-1,1);this.maxRows--;renumber(name)},
     getRangeList(a1s){const sheet=this;return{setNumberFormat(format){a1s.forEach(a1=>{const m=/^([A-Z])(\d+):([A-Z])(\d+)$/.exec(a1);assert.ok(m,'A1 không hợp lệ: '+a1);for(let i=+m[2];i<=+m[4];i++)for(let j=m[1].charCodeAt(0)-64;j<=m[3].charCodeAt(0)-64;j++)sheet.formats[i+','+j]=format});return this}}},
     getRange(row,col,height=1,width=1){const sheet=this;return{
-      getValues(){return Array.from({length:height},(_,i)=>Array.from({length:width},(_,j)=>data[name][row-1+i]?.[col-1+j]??''))},
+      getValues(){const out=Array.from({length:height},(_,i)=>Array.from({length:width},(_,j)=>data[name][row-1+i]?.[col-1+j]??''));
+        // Giả lập người sửa tay trên Sheet ngay sau khi Code.gs đọc cả tab (lần đọc đầu).
+        if(row===1&&width>1&&sheet.afterRead){const hook=sheet.afterRead;sheet.afterRead=null;hook()}return out},
+      getValue(){return data[name][row-1]?.[col-1]??''},
       clearContent(){throw Error('Code.gs không được xóa vùng dữ liệu')},
       insertCheckboxes(){for(let i=row;i<row+height;i++)sheet.checkboxes.add(i+','+col);return this},
       setValues(rows){assert.equal(rows.length,height);for(let i=0;i<rows.length;i++){assert.equal(rows[i].length,width);data[name][row-1+i]??=[];for(let j=0;j<rows[i].length;j++){const v=rows[i][j];data[name][row-1+i][col-1+j]=typeof v==='string'&&/^\d+$/.test(v)&&sheet.formats[(row+i)+','+(col+j)]!=='@'?Number(v):v}}renumber(name);return this},
@@ -67,9 +70,43 @@ test('add: thêm đúng một dòng cuối, giữ số 0 đầu, có hộp kiể
   assert.equal(sheets['Khách mời'].formats['2,6'],undefined,'không ép định dạng cột số');
 });
 
-test('add với ID đã có: ghi đè dòng đó, không thêm dòng',()=>{
-  seeded();post({ops:[op('add','Công việc','t1',{row:todoRow('t1','Đổi tên')})]});
-  assert.deepEqual(rows('Công việc').map(r=>r[1]),['Đổi tên','Việc 2']);
+test('add với ID đã có: exists, không ghi đè dòng, không thêm dòng',()=>{
+  seeded();const result=post({ops:[op('add','Công việc','t1',{row:todoRow('t1','Đổi tên')})]});
+  assert.deepEqual(result.results.map(r=>r.status),['exists']);
+  assert.deepEqual(rows('Công việc').map(r=>r[1]),['Việc 1','Việc 2']);
+});
+
+const insertAbove=()=>{sheets['Công việc'].afterRead=()=>{data['Công việc'].splice(1,0,['','t0','Việc chèn tay','','','','','','',''])}};
+test('dòng bị chèn tay sau khi đọc tab: xóa vẫn trúng đúng ID',()=>{
+  seeded();insertAbove();
+  assert.deepEqual(post({ops:[op('delete','Công việc','t2')]}).results.map(r=>r.status),['ok']);
+  assert.deepEqual(rows('Công việc').map(r=>r[0]),['t0','t1']);
+});
+
+test('dòng bị chèn tay sau khi đọc tab: sửa vẫn trúng đúng ID',()=>{
+  seeded();insertAbove();
+  post({ops:[op('update','Công việc','t2',{fields:{'Trạng thái':'done'}})]});
+  assert.deepEqual(rows('Công việc').map(r=>r[0]+':'+r[6]),['t0:','t1:open','t2:done']);
+});
+
+test('dòng bị xóa tay sau khi đọc tab: xóa sự kiện vẫn xóa đúng checklist',()=>{
+  seeded();post({ops:[op('add','Checklist','c2',{row:['c2','e1','Việc 2',false]})]});
+  data['Checklist'].push([3,'c3','e-khac','Không được xóa',false]);
+  sheets['Checklist'].afterRead=()=>{data['Checklist'].splice(1,1)};
+  post({ops:[op('delete','Lịch trình','e1')]});
+  assert.deepEqual(rows('Checklist').map(r=>r[0]),['c3']);
+});
+
+test('dòng cuối có ID trống nhưng có dữ liệu gõ tay không bị ghi đè',()=>{
+  seeded();data['Khách mời'].push(['','','g1','Khách gõ tay trên Sheet','0909','','','','',false,'']);
+  post({ops:[op('add','Khách mời','p9',{row:guestRow('p9','g1','Từ web')})]});
+  assert.deepEqual(rows('Khách mời').map(r=>r[2]),['An','Bình','Khách gõ tay trên Sheet','Từ web']);
+});
+
+test('dòng cuối chỉ có hộp kiểm chưa đánh dấu vẫn được dùng lại',()=>{
+  seeded();data['Khách mời'].push(['','','','','','','','','',false,'']);const length=data['Khách mời'].length;
+  post({ops:[op('add','Khách mời','p9',{row:guestRow('p9','g1','Từ web')})]});
+  assert.equal(data['Khách mời'].length,length);assert.deepEqual(rows('Khách mời').map(r=>r[2]),['An','Bình','Từ web']);
 });
 
 test('update: chỉ ghi ô được nêu, ô khác giữ bản trên Sheet',()=>{

@@ -135,7 +135,8 @@
       const at = find(op.tab, op.id);
       if (op.type === 'add') {
         if (parents[op.tab] && find(parents[op.tab], str(op.row[1])) < 0) return {opId: op.opId, status: 'missing-parent'};
-        if (at < 0) out[op.tab].push([...op.row]); else out[op.tab][at] = [...op.row];
+        if (at >= 0) return {opId: op.opId, status: 'exists'};   // ID đã có: không ghi đè (lệnh gửi lại)
+        out[op.tab].push([...op.row]);
       } else if (op.type === 'update') {
         if (at < 0) return {opId: op.opId, status: 'missing'};
         const parentId = op.fields[dataColumns[op.tab][1]];

@@ -83,7 +83,7 @@ function dataRows_(matrix) {
   }
 
   // ---- Ghi theo lệnh: mỗi lệnh chỉ đụng các dòng có đúng ID, không bao giờ xóa hay ghi lại cả tab. ----
-  // {opId, type:'add', tab, id, row} thêm cuối (ID đã có thì ghi đè dòng đó)
+  // {opId, type:'add', tab, id, row} thêm cuối; ID đã có thì không ghi gì, trả 'exists'
   // {opId, type:'update', tab, id, fields:{tên cột: giá trị}} chỉ ghi các ô nêu tên; không có ID thì trả 'missing'
   // {opId, type:'delete', tab, id} xóa dòng; xóa sự kiện/nhóm thì xóa luôn checklist/khách của nó
   const PARENTS = {'Checklist':'Lịch trình','Khách mời':'Nhóm khách'};
@@ -139,6 +139,17 @@ function dataRows_(matrix) {
     return found;
   }
 
+  // Tìm các dòng có ID ở cột `column` rồi đọc lại ô ID trên Sheet: người sửa tay có thể đã chèn, xóa hay sắp xếp dòng
+  // sau khi tab được đọc (khóa của script không chặn được họ). Lệch thì đọc lại cả tab và tìm lại một lần.
+  function locate_(book, tabs, name, id, column) {
+    column = column || 0;
+    for (let attempt = 0; ; attempt++) {
+      const t = tab_(book, tabs, name), found = indexes_(t, id, column);
+      if (attempt || found.every(index => String(t.sheet.getRange(index + 2, t.first + column).getValue()) === id)) return found;
+      delete tabs[name];
+    }
+  }
+
   // Cột chữ ghi dạng văn bản, để Sheets không đổi "0901234567" thành 901234567 hay tự đổi chuỗi ngày.
   function textFormat_(t, sheetRow, columns) {
     const ranges = columns.filter(column => column !== BOOLEAN_COLS[t.name] && !(NUMBER_COLS[t.name] || []).includes(column))
@@ -148,7 +159,8 @@ function dataRows_(matrix) {
 
   function append_(t, row) {
     let index = t.rows.length;
-    while (index > 0 && !String(t.rows[index - 1][0]).trim()) index--;   // dòng trống cuối tab (chỉ còn hộp kiểm) được dùng lại
+    // Chỉ dùng lại dòng cuối thật sự trống (mọi ô trống hoặc hộp kiểm chưa đánh dấu); dòng gõ tay chưa có ID được giữ.
+    while (index > 0 && t.rows[index - 1].every(value => value === '' || value === false)) index--;
     const sheetRow = index + 2, max = t.sheet.getMaxRows();
     if (sheetRow > max) {
       t.sheet.insertRowsAfter(max, sheetRow - max);
@@ -170,15 +182,15 @@ function dataRows_(matrix) {
   }
 
   function apply_(book, tabs, op) {
-    const t = tab_(book, tabs, op.tab), found = indexes_(t, op.id), parent = PARENTS[op.tab];
+    const parent = PARENTS[op.tab];
     if (op.type === 'add') {
       if (parent && !indexes_(tab_(book, tabs, parent), String(op.row[1])).length) return 'missing-parent';
-      if (!found.length) { append_(t, op.row); return 'ok'; }
-      textFormat_(t, found[0] + 2, op.row.map((_, i) => i + 1));
-      t.sheet.getRange(found[0] + 2, t.first, 1, op.row.length).setValues([op.row]);
-      t.rows[found[0]] = op.row.slice();
+      // ID đã có: lệnh gửi lại (có thể sau nhiều giờ) không được ghi đè dữ liệu mới hơn trên Sheet.
+      if (locate_(book, tabs, op.tab, op.id).length) return 'exists';
+      append_(tabs[op.tab], op.row);
       return 'ok';
     }
+    const found = locate_(book, tabs, op.tab, op.id), t = tabs[op.tab];
     if (op.type === 'update') {
       if (!found.length) return 'missing';
       const parentColumn = COLUMNS[op.tab][1];
@@ -192,8 +204,8 @@ function dataRows_(matrix) {
       return 'ok';
     }
     const child = CHILDREN[op.tab];
-    if (child) { const c = tab_(book, tabs, child); deleteRows_(c, indexes_(c, op.id, 1)); }
-    deleteRows_(t, found);
+    if (child) { const list = locate_(book, tabs, child, op.id, 1); deleteRows_(tabs[child], list); }
+    deleteRows_(t, found);   // tab con là tab khác nên `found` của tab này vẫn đúng
     return 'ok';
   }
 
