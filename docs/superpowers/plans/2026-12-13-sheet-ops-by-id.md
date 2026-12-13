@@ -103,7 +103,7 @@ API mới: `connect()`, `enqueue(ops)`, `flush()`, `flushOnExit()`, `retryNow()`
   - Phản hồi không có `results` (Code.gs cũ) → lỗi không tạm thời "Cần triển khai lại Apps Script", hàng đợi giữ nguyên.
   - `flushOnExit` gửi `keepalive` ≤ 60 KB, không xóa hàng đợi; lần mở sau gửi lại → server trả `duplicate`, không nhân đôi.
   - **Hàng đợi rỗng thì không bao giờ POST**, dù `getState()` trả state rỗng.
-  - Chuyển từ hàng đợi cũ (`wedding-planner-sheet-pending-v1`): tab chờ gửi có baseline → `diffRows(baseline, local)`; tab nào sinh > 3 lệnh `delete` thì bỏ các `delete` đó và báo; không có baseline → bỏ, chỉ lưu bản sao. Sau đó xóa khóa cũ.
+  - Chuyển từ hàng đợi cũ (`wedding-planner-sheet-pending-v1`): tab chờ gửi có baseline → `diffRows(baseline, local, {allowDelete:false})`, **không bao giờ sinh lệnh xóa** (thử trên trình duyệt cho thấy ngưỡng "> 3 dòng mỗi tab" vẫn để lọt các tab nhỏ và làm trống Sheet); báo người dùng nếu có dòng xóa bị bỏ qua; không có baseline → bỏ, chỉ lưu bản sao. Sau đó xóa khóa cũ.
 - [ ] **Step 2:** Test FAIL. **Step 3:** Cài đặt (bỏ `revisions`, `baseline`, `sent`, `overwrite`, `confirm`, gộp ba chiều). **Step 4:** PASS, commit.
 
 ### Task 4: `app.js` — sinh lệnh trong `update()`, bỏ các đường ghi đè

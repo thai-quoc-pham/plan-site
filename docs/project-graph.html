@@ -112,27 +112,28 @@ ol.flow li{margin:8px 0}
   <section id="p-flow" role="tabpanel" aria-labelledby="t-flow" hidden>
     <div class="grid">
       <div class="card">
-        <h2>Mở trang · <code>startSheet()</code> <span class="loc">app.js:521</span></h2>
+        <h2>Mở trang · <code>startSheet()</code> <span class="loc">app.js:571</span></h2>
         <ol class="flow">
-          <li><code>index.html</code> nạp script theo thứ tự: config → schema → sync → stats → charts → xlsx → app.</li>
-          <li><code>app.js:174</code> đọc <code>localStorage['wedding-planner-local-v1']</code> → <code>normalizeState()</code> (hoặc <code>defaultState()</code>), rồi <code>render()</code>.</li>
-          <li><code>SheetStore.connect()</code> <span class="loc">sheet-sync.js:45</span> → <code>fetchSnapshot()</code> gọi JSONP <code>GET /exec?callback=…</code> → Apps Script <code>doGet()</code> → <code>snapshot_()</code> trả <code>{matrices, revisions}</code> (revision = SHA-256 từng tab).</li>
-          <li><code>SheetSchema.parse()</code> <span class="loc">sheet-schema.js:42</span> chuyển ma trận → <code>state</code>.</li>
-          <li>Ba nhánh: còn tab chưa gửi (<code>dirty</code>) → <code>mergeLocal()</code> rồi <code>flush()</code>; lần đầu có dữ liệu cũ khác Sheet → hỏi rồi <code>overwrite()</code>; còn lại → lấy dữ liệu Sheet.</li>
+          <li><code>index.html</code> nạp script theo thứ tự: config → schema → sync → stats → charts → xlsx → backups → app.</li>
+          <li><code>app.js:175</code> đọc <code>localStorage['wedding-planner-local-v1']</code> → <code>normalizeState()</code> (hỏng thì <code>defaultState()</code> và bỏ hàng đợi bản cũ), rồi <code>render()</code>.</li>
+          <li><code>loadSheet()</code> <span class="loc">app.js:576</span> → <code>SheetStore.connect()</code> <span class="loc">sheet-sync.js:88</span> → <code>GET /exec</code> → Apps Script <code>doGet()</code> trả <code>{matrices}</code>.</li>
+          <li>Dữ liệu web = bản Sheet + lệnh còn chờ gửi (<code>view()</code> = <code>applyOps()</code> + <code>stateFromRows()</code>). Dữ liệu máy cũ khác Sheet → lưu bản sao, <b>không gửi lên Sheet</b>.</li>
+          <li><code>flush()</code> gửi các lệnh còn trong hàng đợi (nếu có).</li>
         </ol>
-        <h2 style="margin-top:18px">Mỗi lần sửa · <code>update()</code> <span class="loc">app.js:191</span></h2>
+        <h2 style="margin-top:18px">Mỗi lần sửa · <code>update()</code> <span class="loc">app.js:211</span></h2>
         <ol class="flow">
           <li>Thao tác (click/submit) → <code>handleAction()</code> / <code>submitForm()</code> đổi <code>state</code> → <code>update()</code>.</li>
-          <li><code>update()</code> so <code>rowsFor(state)</code> với lần trước để tìm tab đổi → <code>persist()</code> (localStorage) → <code>render()</code> → <code>sheetStore.queue(tabs)</code>.</li>
-          <li><code>queue()</code> <span class="loc">sheet-sync.js:57</span> lưu hàng đợi vào <code>wedding-planner-sheet-pending-v1</code>, hẹn <code>flush()</code> sau 450 ms.</li>
-          <li><code>flush()</code> <span class="loc">sheet-sync.js:73</span>: chụp chuỗi từng tab → đọc lại Sheet (<code>before</code>) → kiểm tra xung đột bằng revision + <code>sent</code> → <code>postChanges()</code> (POST no-cors, kèm <code>expected</code> revision).</li>
-          <li>Apps Script <code>doPost()</code> <span class="loc">Code.gs:107</span>: khóa, <code>validateRows_()</code>, so revision, ghi cột chữ dạng <code>@</code>, thêm checkbox, giữ công thức STT.</li>
-          <li>POST không đọc được phản hồi (opaque) → <code>snapshot()</code> lần nữa (<code>after</code>) và <code>confirm()</code> từng tab. Khớp → "✓ Đã đồng bộ"; lỗi → giữ trong <code>pending</code>, báo trạng thái.</li>
+          <li><code>update()</code> so <code>rowsFor(state)</code> với lần trước <b>theo ID</b> bằng <code>diffRows()</code> <span class="loc">sheet-schema.js:77</span> → lệnh <code>add</code> / <code>update</code> (chỉ các ô đổi) / <code>delete</code> → <code>persist()</code> → <code>render()</code> → <code>sheetStore.enqueue(lệnh)</code> (tab phụ: <code>SheetStore.append()</code>).</li>
+          <li><code>enqueue()</code> <span class="loc">sheet-sync.js:97</span> gộp lệnh chưa gửi của cùng một dòng (<code>compactOps()</code>), lưu vào <code>wedding-planner-sheet-ops-v1</code>, hẹn <code>flush()</code> sau 450 ms.</li>
+          <li><code>flush()</code>: gửi từng lượt ≤ 200 lệnh, đánh dấu <code>sent</code> trước khi gửi → <code>POST {ops}</code>.</li>
+          <li>Apps Script <code>doPost()</code> <span class="loc">Code.gs:198</span>: kiểm tra hết lệnh (<code>validateOp_</code>), khóa, bỏ qua <code>opId</code> đã làm (CacheService 6 giờ), <code>apply_()</code> tìm dòng theo ID: thêm cuối / ghi ô / <code>deleteRow</code> (xóa cha kèm con). Không có thao tác ghi lại cả tab.</li>
+          <li>Phản hồi <code>{results, matrices}</code> → bỏ lệnh đã gửi khỏi hàng đợi → <code>onRemote(view())</code> thay dữ liệu web. <code>missing</code> / <code>missing-parent</code> → báo người dùng.</li>
         </ol>
         <h2 style="margin-top:18px">Thao tác thủ công trong Cài đặt</h2>
         <ul>
-          <li><b>Tải từ Sheets</b> → <code>reloadSheet()</code> <span class="loc">app.js:540</span>: thay state bằng dữ liệu Sheet, xóa hàng đợi.</li>
-          <li><b>Ghi dữ liệu máy lên Sheets</b> → <code>uploadSheet()</code> <span class="loc">app.js:550</span> → <code>overwrite()</code> <span class="loc">sheet-sync.js:103</span>: ghi cả 7 tab.</li>
+          <li><b>Tải từ Sheets</b> → <code>reloadSheet()</code> <span class="loc">app.js:590</span>: tải lại Sheet, giữ lệnh chưa gửi rồi gửi tiếp.</li>
+          <li><b>Bỏ thay đổi chưa gửi</b> → <code>discardPending()</code> <span class="loc">app.js:603</span>: lưu bản sao, xóa hàng đợi, trở về bản Sheet.</li>
+          <li><b>Khôi phục</b> bản sao / JSON → <code>update(true,{allowDelete:false})</code>: chỉ thêm/sửa. <b>Thêm dòng thiếu</b> → <code>addMissingFromBackup()</code> <span class="loc">app.js:412</span>: chỉ thêm.</li>
         </ul>
       </div>
       <aside class="card">
@@ -140,18 +141,17 @@ ol.flow li{margin:8px 0}
         <table>
           <tr><th>Khóa</th><th>Nội dung</th></tr>
           <tr><td class="mono">wedding-planner-local-v1</td><td>Toàn bộ <code>state</code> (app.js:7)</td></tr>
-          <tr><td class="mono">wedding-planner-sheet-pending-v1</td><td>Tab chờ gửi, revisions, <code>sent</code> (sheet-sync.js:6)</td></tr>
-          <tr><td class="mono">wedding-planner-anonymous-sync-v1</td><td>Đã chuyển khỏi bản OAuth cũ (app.js:7)</td></tr>
+          <tr><td class="mono">wedding-planner-sheet-ops-v1</td><td>Hàng đợi lệnh theo ID, dùng chung giữa các tab (sheet-sync.js:9)</td></tr>
+          <tr><td class="mono">wedding-planner-sheet-pending-v1</td><td>Hàng đợi bản cũ; được đổi thành lệnh một lần rồi xóa</td></tr>
+          <tr><td class="mono">wedding-planner-backups-v1</td><td>10 bản sao gần nhất (backups.js)</td></tr>
           <tr><td class="mono">wedding-planner-view-v1</td><td>Tab đang xem (app.js:179)</td></tr>
           <tr><td class="mono">wedding-planner-scroll-v1</td><td>Vị trí cuộn, sessionStorage (app.js:179)</td></tr>
         </table>
         <h3>Trạng thái trong SheetStore</h3>
         <ul class="fns">
-          <li><code>pending</code> tab đang chờ lần <code>flush</code> tới</li>
-          <li><code>dirty</code> tab chưa xác nhận trên Sheet (gồm cả pending)</li>
-          <li><code>revisions</code> SHA-256 đã biết của từng tab trên Sheet</li>
-          <li><code>sent</code> chuỗi đã gửi nhưng chưa đọc lại xác nhận; giúp phân biệt "chính mình ghi" với xung đột thật</li>
-          <li><code>baseline</code> dấu vân tay lần đồng bộ gần nhất</li>
+          <li><code>remoteRows</code> bản Sheet lần đọc/ghi gần nhất</li>
+          <li>hàng đợi lệnh (localStorage) — <code>sent</code>: đã gửi nhưng chưa nhận phản hồi, không gộp lệnh sau vào nó</li>
+          <li><code>connected</code>, <code>busy</code>, <code>retryIn</code>, <code>failures</code> điều khiển lịch gửi và thử lại</li>
         </ul>
       </aside>
     </div>
@@ -186,7 +186,7 @@ const NODES=[
    ['setSyncStatus',187,'Cập nhật dòng trạng thái đồng bộ'],
    ['sheetStore',188,'new SheetStore(setSyncStatus, ()=>state)'],
    ['persist',190,'Ghi state vào localStorage'],
-   ['update',191,'Tìm tab đổi → persist → render → queue'],
+   ['update',211,'diffRows theo ID → persist → render → enqueue lệnh'],
    ['layout',205,'Topbar, nav, masthead, footer'],
    ['render',218,'Chọn renderSchedule/Todos/Budget/Guests'],
    ['renderSchedule',221,'Tab Lịch trình'],
@@ -228,17 +228,18 @@ const NODES=[
  {id:'schema',file:'sheet-schema.js',layer:'sync',x:620,y:120,title:'sheet-schema.js',sub:'window.SheetSchema',
   role:'Sơ đồ 7 tab, chuyển state ↔ ma trận Sheet.',
   fns:[['dataColumns / columns',8,'Tên cột; columns thêm STT'],['day',21,'ISO → YYYY-MM-DD'],['rowsFor',32,'state → dòng mỗi tab'],
-   ['matrixFor',41,'rowsFor + tiêu đề + STT'],['parse',42,'Ma trận → state, kiểm tra tiêu đề/ID/khóa ngoại'],['mergeLocal',68,'Ghép tab chưa đồng bộ vào dữ liệu Sheet']]},
+   ['matrixFor',41,'rowsFor + tiêu đề + STT'],['parse',44,'Ma trận → state, kiểm tra tiêu đề/ID/khóa ngoại'],['diffRows',77,'So hai bản theo ID → lệnh add/update/delete'],
+   ['compactOps',104,'Gộp lệnh chưa gửi của cùng dòng'],['applyOps',122,'Áp lệnh như Code.gs'],['stateFromRows',144,'Dòng → state']]},
  {id:'sync',file:'sheet-sync.js',layer:'sync',x:620,y:250,title:'sheet-sync.js',sub:'class SheetStore',
-  role:'Đồng bộ ẩn danh: JSONP để đọc, POST no-cors để ghi, đọc lại để xác nhận.',
-  fns:[['fingerprint',7,'JSON của rowsFor một tab'],['saveQueue',19,'Lưu pending/revisions/sent'],['configured',23,'Kiểm tra URL /exec'],
-   ['fetchSnapshot',24,'JSONP GET, timeout 20 s'],['snapshot',37,'fetch + parse'],['connect',45,'Lần tải đầu'],['queue',57,'Đưa tab vào hàng đợi, hẹn flush 450 ms'],
-   ['postChanges',65,'POST {changes, expected}'],['snapshotRows / confirm',71,'Chụp chuỗi lúc gửi, xác nhận sau khi đọc lại'],
-   ['flush',73,'Vòng đồng bộ chính, phát hiện xung đột'],['overwrite',103,'Ghi cả 7 tab']]},
+  role:'Hàng đợi lệnh theo ID; GET để đọc, POST {ops} để ghi; dữ liệu web = Sheet + lệnh chờ gửi.',
+  fns:[['append (static)',32,'Thêm lệnh vào hàng đợi chung'],['migrate',45,'Đổi hàng đợi bản cũ thành lệnh'],['view',85,'Sheet + lệnh chờ gửi'],
+   ['connect',88,'GET, không gửi gì'],['enqueue / kick',97,'Lưu lệnh, hẹn flush 450 ms'],['flush',129,'Gửi từng lượt ≤ 200 lệnh, thử lại khi lỗi mạng'],
+   ['flushOnExit',169,'keepalive khi rời trang'],['discardPending',116,'Bỏ hàng đợi']]},
  {id:'gas',file:'apps-script/Code.gs',layer:'ext',x:620,y:400,title:'apps-script/Code.gs',sub:'Web App chạy quyền chủ Sheet',
   role:'Dán vào Apps Script, triển khai Web App "Bất kỳ ai". Sửa xong phải tạo phiên bản triển khai mới.',
   fns:[['COLUMNS / BOOLEAN_COLS / NUMBER_COLS',7,'Phải khớp sheet-schema.js'],['output_',22,'JSON hoặc JSONP'],['matrix_ / value_',46,'Đọc tab, chuẩn hóa ô'],
-   ['revision_',62,'SHA-256 dữ liệu tab'],['snapshot_',67,'Đọc 7 tab có khóa'],['doGet',82,'Trả snapshot'],['validateRows_',88,'Giới hạn dòng/ô, chặn công thức "="'],['doPost',107,'Kiểm tra revision rồi ghi']]},
+   ['snapshot_',69,'Đọc 7 tab có khóa'],['doGet',77,'Trả {matrices}'],['validateOp_',103,'Kiểm tra lệnh, chặn công thức "="'],
+   ['apply_',170,'Thêm/sửa ô/xóa theo ID, xóa cha kèm con'],['doPost',198,'POST {ops}: bỏ opId đã làm, ghi, trả {results, matrices}']]},
  {id:'sheet',file:'',layer:'ext',x:620,y:510,title:'Google Sheets',sub:'7 tab dữ liệu',
   role:'Nguồn dữ liệu chính. Xem tab "Dữ liệu 7 tab".',fns:[]},
  {id:'tests',file:'tests/',layer:'test',x:40,y:400,title:'tests/*.cjs',sub:'npm test · node --test',
@@ -249,7 +250,7 @@ const NODES=[
 ];
 const EDGES=[
  ['html','css','nạp'],['html','app','nạp'],['app','stats','tính'],['app','charts','vẽ','left'],['app','xlsx','xuất/nhập','left'],
- ['app','schema','rowsFor/mergeLocal'],['app','sync','SheetStore'],['sync','schema','parse'],['sync','config','URL'],
+ ['app','schema','rowsFor/diffRows'],['app','sync','SheetStore'],['sync','schema','parse'],['sync','config','URL'],
  ['sync','gas','GET/POST'],['gas','sheet','đọc/ghi'],['tests','app',''],['tests','stats',''],['tests','charts',''],['tests','xlsx',''],
  ['tests','schema',''],['tests','sync',''],['tests','gas',''],['ci','tests','chạy']
 ];
@@ -314,8 +315,8 @@ document.getElementById('datacards').innerHTML=TABS_DATA.map(([n,c,s])=>`<div cl
 
 const ACTIONS=[
  ['tab','đổi view.tab → render()','Lưu tab vào wedding-planner-view-v1'],['wedding-info','openWeddingInfo() → applyWeddingInfo()','Sửa tên, ngày cưới'],
- ['settings','openSettings()',''],['retry-sheet','sheetStore.flush() hoặc startSheet()',''],['reload-sheet','reloadSheet()','Tải từ Sheets'],
- ['upload-sheet','uploadSheet() → sheetStore.overwrite()','Ghi dữ liệu máy lên Sheets'],['budget-target','openBudgetTarget()','Mục tiêu ngân sách (meta.budgetTarget)'],
+ ['settings','openSettings()',''],['retry-sheet','sheetStore.retryNow() hoặc startSheet()',''],['reload-sheet','reloadSheet()','Tải từ Sheets, giữ lệnh chờ gửi'],
+ ['discard-pending','discardPending()','Bỏ thay đổi chưa gửi (lưu bản sao trước)'],['add-missing-backup','addMissingFromBackup()','Chỉ thêm dòng Sheet chưa có'],['budget-target','openBudgetTarget()','Mục tiêu ngân sách (meta.budgetTarget)'],
  ['new-schedule / edit-schedule','openSchedule(id)',''],['delete-schedule','lọc state.schedule → update()','Có hỏi xác nhận'],['complete-schedule','đảo status planned/done → update()',''],
  ['select-schedule-day','view.scheduleDate → render()',''],
  ['new-todo / edit-todo','openTodo(id)',''],['toggle-todo / progress-todo / complete-todo','đổi status → update()',''],['delete-todo','lọc state.todos → update()',''],
@@ -328,7 +329,7 @@ const ACTIONS=[
  ['export-json / import-json','exportJSON() / openImportJSON()','Sao lưu'],['export-guests-xlsx','exportXLSX(guestRows())','xlsx.js excelBlob'],
  ['import-excel','openImportExcel() → parseXLSX/readCSV → importGuestRows()',''],
  ['export-schedule-csv / export-todo-csv / export-budget-csv','exportXLSX(scheduleRows/todoRows/budgetRows())','Tên "csv" nhưng xuất .xlsx'],
- ['export-tables-csv','exportCSV(tableRows())','Sơ đồ bàn .csv'],['reset-data','defaultState() → update()','Có hỏi xác nhận'],['close-modal','closeModal()','']
+ ['export-tables-csv','exportCSV(tableRows())','Sơ đồ bàn .csv'],['close-modal','closeModal()','']
 ];
 document.querySelector('#acttable tbody').innerHTML=ACTIONS.map(([a,f,n])=>`<tr data-search="${esc((a+' '+f+' '+n).toLowerCase())}"><td class="mono">${esc(a)}</td><td class="mono">${esc(f)}</td><td>${esc(n)}</td></tr>`).join('');
 

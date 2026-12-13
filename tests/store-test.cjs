@@ -161,15 +161,23 @@ test('12. tab khác thêm lệnh vào hàng đợi chung: tab đồng bộ gửi
   assert.deepEqual(sheetTodos(),['t1:Việc 1:open','t2:Từ tab khác:open']);
 });
 
-test('13. hàng đợi bản cũ: chuyển tab có baseline thành lệnh, bỏ lệnh xóa hàng loạt',async()=>{
-  const sheet=base();sheet.todos.push(todo('t3','Việc 3'),todo('t4','Việc 4'),todo('t5','Việc 5'));
-  const baseline={'Công việc':JSON.stringify(schema.rowsFor(sheet)['Công việc']),'Nhóm khách':JSON.stringify(schema.rowsFor(sheet)['Nhóm khách'])};
-  const mine=JSON.parse(JSON.stringify(sheet));mine.todos=[];mine.guestGroups[0].name='Đổi tên';   // máy trống ở tab Công việc
+test('13. hàng đợi bản cũ: chuyển tab có baseline thành lệnh thêm/sửa, không bao giờ sinh lệnh xóa',async()=>{
+  const sheet=base();sheet.todos.push(todo('t3','Việc 3'));
+  const rows=schema.rowsFor(sheet),baseline=Object.fromEntries(schema.names.map(n=>[n,JSON.stringify(rows[n])]));
+  const mine=JSON.parse(JSON.stringify(sheet));mine.todos=[todo('t9','Thêm khi chưa gửi')];mine.guestGroups[0].name='Đổi tên';
   const s=await setup({sheet,mine,before:()=>memory.set(OLD_KEY,JSON.stringify({pending:['Công việc','Nhóm khách','Ngân sách'],baseline,revisions:{}}))});
   assert.equal(memory.has(OLD_KEY),false);
-  assert.deepEqual(queued().map(op=>op.type+':'+op.id),['update:g1']);
-  assert.match(s.migrationNotice,/Công việc/);
-  await s.flush();assert.equal(srv.rows['Công việc'].length,5);assert.equal(srv.rows['Nhóm khách'][0][1],'Đổi tên');
+  assert.deepEqual(queued().map(op=>op.type+':'+op.id),['add:t9','update:g1']);
+  assert.match(root.SheetStore.migrationNotice,/xóa/);root.SheetStore.migrationNotice=null;
+  await s.flush();assert.deepEqual(srv.rows['Công việc'].map(r=>r[0]),['t1','t2','t3','t9']);assert.equal(srv.rows['Nhóm khách'][0][1],'Đổi tên');
+});
+
+test('13b. lỗi cũ: máy trống + hàng đợi cũ đủ 7 tab, mỗi tab ít dòng → Sheet giữ nguyên',async()=>{
+  const sheet=base();sheet.budget=[{id:'b1',name:'Nhà hàng',category:'Khác',estimate:1,actual:'',paid:'',vendor:'',due:'',note:''}];
+  const rows=schema.rowsFor(sheet),baseline=Object.fromEntries(schema.names.map(n=>[n,JSON.stringify(rows[n])]));
+  await setup({sheet,mine:empty(),before:()=>memory.set(OLD_KEY,JSON.stringify({pending:schema.names,baseline,revisions:{}}))});
+  assert.deepEqual(queued().filter(op=>op.type==='delete'),[]);
+  assert.deepEqual(srv.rows,rows);
 });
 
 test('14. chưa cấu hình URL: lưu lệnh trên máy, báo chưa triển khai',async()=>{

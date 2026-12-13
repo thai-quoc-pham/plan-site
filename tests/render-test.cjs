@@ -219,6 +219,14 @@ assert.deepEqual(ops(app).map(o=>o.id),['t1']);
   app=boot(null,{[KEY]:'không phải JSON','wedding-planner-anonymous-sync-v1':'1',[QKEY]:JSON.stringify(oldQueue)},{webAppUrl:FAKE,fetch:srv.fetch});await tick();
   assert.equal(srv.posts.length,0,'dữ liệu máy hỏng không được gửi lên Sheet');assert.deepEqual(srv.rows,sheetRows);
   assert.equal(app.store[QKEY],undefined);assert.deepEqual(JSON.parse(app.store[KEY]).todos.map(t=>t.id),['r1']);
+  // Dữ liệu máy đọc được nhưng trống + hàng đợi cũ: không gửi lệnh xóa, báo cho người dùng
+  {
+    const baseline=Object.fromEntries(Schema.names.map(n=>[n,JSON.stringify(sheetRows[n])]));
+    srv=server(remoteState);
+    app=boot(base(),{[QKEY]:JSON.stringify({pending:Schema.names,revisions:{},baseline,sent:{}})},{webAppUrl:FAKE,fetch:srv.fetch});await tick();
+    assert.ok(srv.posts.every(b=>b.ops.every(o=>o.type!=='delete')),'không gửi lệnh xóa');assert.deepEqual(srv.rows['Công việc'],sheetRows['Công việc']);
+    assert.match(app.toast(),/không được xóa trên Sheet/);
+  }
   // Không có dữ liệu máy: chỉ tải Sheet
   srv=server(remoteState);app=boot(null,{},{webAppUrl:FAKE,fetch:srv.fetch});await tick();
   assert.equal(srv.posts.length,0);assert.deepEqual(JSON.parse(app.store[KEY]).todos.map(t=>t.id),['r1']);

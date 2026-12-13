@@ -581,7 +581,7 @@ async function loadSheet(){
   const remote=await sheetStore.connect();
   if((hadLocalData||localChangedSinceBoot)&&rowsDiffer(remote))backup('Trước khi tải từ Sheets');
   state=normalizeState(remote);view.scheduleDate='all';update(false);localChangedSinceBoot=false;
-  const notice=sheetStore.migrationNotice;sheetStore.migrationNotice=null;
+  const notice=SheetStore.migrationNotice;SheetStore.migrationNotice=null;
   toast(notice||'Đã tải dữ liệu từ Google Sheets.',!!notice);
   await sheetStore.flush();
  }catch(ex){setSyncStatus(ex.message||'Không thể tải Google Sheets.',true);toast(ex.message||'Không thể tải Google Sheets.',true)}

@@ -8,7 +8,7 @@
   const config = root.SHEET_CONFIG;
   const OPS_KEY = 'wedding-planner-sheet-ops-v1', OLD_KEY = 'wedding-planner-sheet-pending-v1';
   const TIMEOUT_MS = 45000, RETRY_DELAYS = [2000, 5000, 15000, 30000, 60000];
-  const MAX_BATCH = 200, MAX_BODY = 500000, MAX_EXIT_BODY = 60000, MAX_MIGRATION_DELETES = 3;
+  const MAX_BATCH = 200, MAX_BODY = 500000, MAX_EXIT_BODY = 60000;
   const REDEPLOY = 'Cần triển khai lại Apps Script (dán Code.gs mới, chọn Phiên bản mới) để website ghi theo từng dòng.';
   const endpoint = () => String(config.webAppUrl || '').trim();
   const pad = n => String(n).padStart(2, '0');
@@ -37,11 +37,12 @@
       this.onStatus = onStatus; this.getState = getState; this.onRemote = options.onRemote;
       this.storage = root.localStorage;
       this.remoteRows = null; this.connected = false; this.busy = false; this.timer = null; this.error = '';
-      this.retryIn = null; this.failures = 0; this.lastSyncedAt = null; this.migrationNotice = null;
+      this.retryIn = null; this.failures = 0; this.lastSyncedAt = null;
       this.migrate();
     }
-    // Hàng đợi bản cũ lưu tên tab chờ gửi + bản Sheet đã xác nhận (baseline). Đổi thành lệnh theo dòng; tab có hơn
-    // 3 dòng bị xóa thì bỏ các lệnh xóa đó (có thể là dữ liệu máy bị trống), tab không có baseline thì bỏ qua.
+    // Hàng đợi bản cũ lưu tên tab chờ gửi + bản Sheet đã xác nhận (baseline). Đổi thành lệnh thêm/sửa theo dòng.
+    // Không bao giờ sinh lệnh xóa: dữ liệu máy trống hay hỏng nhìn giống hệt "xóa hết", nên dòng bị xóa trên máy mà
+    // chưa gửi được giữ trên Sheet (người dùng xóa lại nếu cần). Tab không có baseline thì bỏ qua.
     migrate() {
       let saved; try { saved = JSON.parse(this.storage?.getItem(OLD_KEY) || 'null'); } catch { saved = null; }
       if (!saved) return;
@@ -51,11 +52,13 @@
           try { if (typeof saved.baseline?.[tab] === 'string') before[tab] = JSON.parse(saved.baseline[tab]); else skipped.push(tab); }
           catch { skipped.push(tab); }
         }
-        const ops = schema.diffRows(before, now), drop = new Set();
-        for (const tab of schema.names) if (ops.filter(op => op.tab === tab && op.type === 'delete').length > MAX_MIGRATION_DELETES) drop.add(tab);
-        SheetStore.append(this.storage, ops.filter(op => !(op.type === 'delete' && drop.has(op.tab))));
-        const lost = [...drop, ...skipped];
-        if (lost.length) this.migrationNotice = `Một số thay đổi cũ ở tab ${lost.join(', ')} không được gửi lên Sheet để tránh xóa nhầm. Bản trên máy đã được lưu thành bản sao trong Cài đặt.`;
+        SheetStore.append(this.storage, schema.diffRows(before, now, {allowDelete: false}));
+        const deleted = [...new Set(schema.diffRows(before, now).filter(op => op.type === 'delete').map(op => op.tab))];
+        const notes = [];
+        if (deleted.length) notes.push(`Các dòng đã xóa trên máy mà chưa gửi (tab ${deleted.join(', ')}) không được xóa trên Sheet để tránh xóa nhầm.`);
+        if (skipped.length) notes.push(`Thay đổi cũ ở tab ${skipped.join(', ')} không gửi được.`);
+        // Lưu trên lớp: store tạo lúc khởi động làm việc chuyển, store của tab đồng bộ (tạo sau) báo cho người dùng.
+        if (notes.length) SheetStore.migrationNotice = `${notes.join(' ')} Dữ liệu trên máy đã được lưu thành bản sao trong Cài đặt.`;
       } catch {}
       try { this.storage?.removeItem?.(OLD_KEY); } catch {}
     }
@@ -174,6 +177,6 @@
       try { root.fetch(endpoint(), {method: 'POST', keepalive: true, mode: 'no-cors', body: JSON.stringify({ops: list})})?.catch?.(() => {}); } catch {}
     }
   }
-  SheetStore.OPS_KEY = OPS_KEY; SheetStore.OLD_KEY = OLD_KEY;
+  SheetStore.OPS_KEY = OPS_KEY; SheetStore.OLD_KEY = OLD_KEY; SheetStore.migrationNotice = null;
   root.SheetStore = SheetStore;
 })(window);
