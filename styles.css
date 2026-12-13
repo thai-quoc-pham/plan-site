@@ -93,7 +93,7 @@ h1, h2, h3, p { margin-top: 0; }
 h1, h2, h3 { font-weight: 800; letter-spacing: -.01em; }
 a { color: var(--blue-ink); }
 ::placeholder { color: var(--faint); opacity: 1; }
-:is(button, input, select, textarea, a, summary):focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+:is(button, input, select, textarea, a, summary, .seat-card-head h3):focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .shell { width: 100%; max-width: 1360px; margin: 0 auto; padding: 0 32px 72px; }
 .hide { display: none !important; }
 .muted, .small-text, .fine, .help { color: var(--sub); }

@@ -394,7 +394,7 @@ function seatCardHtml(v,pick){
  // Chữ hiển thị trùng tên truy cập (WCAG 2.5.3): người dùng điều khiển bằng giọng nói đọc đúng chữ trên nút.
  const placeText=`Xếp ${pick?.name} vào ${label}`,place=pick&&v.key&&!v.guests.some(r=>samePick(r,pick))?btn(ico('check')+' '+e(placeText),'seat-place','btn primary small seat-place',`data-key="${e(v.key)}" aria-label="${e(placeText)}"`):'';
  const declined=v.declined.map(r=>`<li class="seat-declined"><span><span class="seat-guest-name">${e(r.name)}</span> <span class="fine">· ${r.seats} người · đã từ chối</span></span>${btn(ico('undo'),'seat-clear','icon-btn small',`data-group="${e(r.groupId)}" data-id="${e(r.id)}" title="Bỏ khỏi bàn" aria-label="${e(`Bỏ ${r.name} (đã từ chối) khỏi ${label}`)}"`)}</li>`).join('');
- return `<article class="seat-card ${tone?'is-'+tone:''}" data-seat-table="${e(v.key)}"><div class="seat-card-head"><h3>${L}</h3><span class="status ${tone||'neutral'}">${seatText(v)}</span></div>
+ return `<article class="seat-card ${tone?'is-'+tone:''}" data-seat-table="${e(v.key)}"><div class="seat-card-head"><h3 tabindex="-1">${L}</h3><span class="status ${tone||'neutral'}">${seatText(v)}</span></div>
  ${badge||meta||v.tags&&Object.keys(v.tags).length?`<div class="seat-card-meta">${badge}${meta}${tagChips(v.tags||{})}</div>`:''}<div class="progress ${tone?'over':''}" aria-hidden="true"><span style="width:${Math.min(total/v.capacity*100,100)}%"></span></div>
  ${need?`<p class="seat-need">Cần chú ý: ${e(need)}</p>`:''}${place}
  ${v.guests.length||declined?`<ul class="seat-guests">${v.guests.map(r=>seatGuestHtml(r,pick,label)).join('')}${declined}</ul>`:'<p class="small-text">Bàn trống.</p>'}
@@ -423,7 +423,14 @@ function fillSeatSelect(t){
  const {guest}=findGuest(t.dataset.group,t.dataset.id);if(!guest)return;
  delete t.dataset.seatLazy;t.innerHTML=escOpt(seatOptions(seatStats(),guest.table),String(guest.table??'').trim());
 }
-function focusSeatGuest(groupId,guestId){$(`[data-action="seat-pick"][data-group="${CSS.escape(groupId)}"][data-id="${CSS.escape(guestId)}"]`)?.focus()}
+/* Đưa tiêu điểm về nút của khách; khách không có nút nhìn thấy được (đã từ chối, Chưa xếp thu gọn hay bị lọc) thì về
+ * chỗ dự phòng (tiêu đề thẻ bàn vừa thao tác), cuối cùng là tiêu đề Chưa xếp, để tiêu điểm không rơi về <body>. */
+const seatCardHead=key=>`[data-seat-table="${CSS.escape(key)}"] h3`;
+function focusSeatGuest(groupId,guestId,...fallbacks){
+ for(const s of [`[data-action="seat-pick"][data-group="${CSS.escape(groupId)}"][data-id="${CSS.escape(guestId)}"]`,...fallbacks,'[data-seat-loose] > summary']){
+  const el=$(s);if(el&&!el.closest?.('details:not([open])')){el.focus();return}
+ }
+}
 /* Xếp khách đang chọn (hoặc khách kéo thả) vào bàn theo tableKey; bàn đầy vẫn xếp, kèm cảnh báo. */
 function seatPlace(key,pick=view.seatPick){
  const {guest}=pick?findGuest(pick.groupId,pick.id):{};
@@ -435,11 +442,12 @@ function seatPlace(key,pick=view.seatPick){
  if(v&&v.sure>v.capacity)toast(`Đã xếp ${guest.name} vào ${label}, nhưng bàn đã vượt sức chứa: ${seatText(v)}.`,true);
  else if(v&&v.sure+v.unsure>v.capacity)toast(`Đã xếp ${guest.name} vào ${label}; bàn có thể vượt sức chứa nếu khách chưa chắc đều đến: ${seatText(v)}.`,true);
  else toast(`Đã xếp ${guest.name} vào ${label}.`);
- focusSeatGuest(pick.groupId,pick.id);
+ focusSeatGuest(pick.groupId,pick.id,seatCardHead(key));
 }
 function seatClear(groupId,guestId){
  const {guest}=findGuest(groupId,guestId);if(!guest||!String(guest.table??'').trim())return;
- guest.table='';if(samePick({groupId,id:guestId},view.seatPick))view.seatPick=null;update();toast(`Đã đưa ${guest.name} về Chưa xếp.`);focusSeatGuest(groupId,guestId);
+ const key=Seat.tableKey(guest.table);
+ guest.table='';if(samePick({groupId,id:guestId},view.seatPick))view.seatPick=null;update();toast(`Đã đưa ${guest.name} về Chưa xếp.`);focusSeatGuest(groupId,guestId,seatCardHead(key));
 }
 /* ---------------- Biểu mẫu và modal ---------------- */
 /* Giá trị từ Sheet sai định dạng ngày/giờ hiện thành ô chữ: ô date/time sẽ để trống và xóa mất giá trị khi lưu. */

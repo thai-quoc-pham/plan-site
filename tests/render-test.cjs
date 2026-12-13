@@ -489,6 +489,26 @@ assert.deepEqual(ops(app).map(o=>o.id),['t1']);
     assert.doesNotMatch(h,/data-action="seat-place"/);assert.doesNotMatch(h,/data-id="a"[^>]*aria-pressed="true"/);
     app.click('seat-pick',{group:'g1',id:'a'});app.click('seat-pick',{group:'g1',id:'a'});assert.doesNotMatch(app.html(),/data-action="seat-place"/,'bấm lại khách đang chọn thì bỏ chọn');
     app.click('seat-pick',{group:'g1',id:'a'});app.fireDoc('keydown',{key:'Escape',target:{dataset:{}},preventDefault(){}});assert.doesNotMatch(app.html(),/data-action="seat-place"/,'Esc bỏ chọn');
+    // Tiêu điểm không rơi về <body> khi khách không còn nút chọn nhìn thấy được (đã từ chối, Chưa xếp thu gọn hay bị lọc)
+    {
+      const a=open(seatState()),doc=a.win.document,orig=doc.querySelector,focused=[];let pick='shown';
+      doc.querySelector=s=>{
+        if(s.includes('data-action="seat-pick"')&&pick==='gone')return null;
+        if(s.includes('data-action="seat-pick"')&&pick==='closed')return {focus(){focused.push(s)},closest:q=>/details/.test(q)?{}:null};
+        const el=orig(s);el.focus=()=>focused.push(s);return el;
+      };
+      assert.match(cardOf(a.html(),'1'),/<h3 tabindex="-1">Bàn 1<\/h3>/,'tiêu đề thẻ bàn nhận được tiêu điểm');
+      assert.match(looseOf(a.html()),/<summary>/);
+      pick='gone';a.click('seat-clear',{group:'g1',id:'c'});
+      assert.equal(guestOf(a,'c').table,'');assert.match(String(focused.at(-1)),/data-seat-table="1"\] h3/,'bỏ khách đã từ chối: tiêu điểm về tiêu đề Bàn 1');
+      pick='closed';a.click('seat-clear',{group:'g1',id:'a'});
+      assert.equal(guestOf(a,'a').table,'');assert.match(String(focused.at(-1)),/data-seat-table="1"\] h3/,'Chưa xếp thu gọn: không đặt tiêu điểm vào nút bị ẩn');
+      a.change('seatSearch','không ai');pick='gone';a.click('seat-clear',{group:'g1',id:'b'});
+      assert.equal(guestOf(a,'b').table,'');assert.match(String(focused.at(-1)),/data-seat-table="1"\] h3/,'khách bị lọc khỏi Chưa xếp');
+      a.change('seatSearch','');pick='shown';a.click('seat-pick',{group:'g1',id:'d'});
+      pick='closed';a.fireDoc('keydown',{key:'Escape',target:{dataset:{}},preventDefault(){}});
+      assert.match(String(focused.at(-1)),/data-seat-loose\] > summary/,'Esc khi Chưa xếp thu gọn: tiêu điểm về tiêu đề Chưa xếp');
+    }
     // Lọc nhóm và tìm tên chỉ lọc cột Chưa xếp
     app=open(seatState());
     app.change('seatGroup','g2');h=app.html();
