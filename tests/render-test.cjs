@@ -320,6 +320,18 @@ assert.deepEqual(ops(app).map(o=>o.id),['t1']);
     app.click('edit-schedule',{id:'e1'});m=app.modal();
     assert.match(m,/name="start" type="text" value="7h30"/);assert.match(m,/name="end" type="text" value="14h"/);
     assert.match(m,/<option value="Lễ nhà thờ" selected>/);assert.match(m,/<option value="hoãn" selected>/);
+    // Ô chọn trống (dòng gõ tay trên Sheet) giữ trống khi lưu, không thành lựa chọn đầu tiên
+    const blank=base();blank.todos=[{...mkTodo('t2','Việc trống'),category:'',priority:''}];
+    app=boot(blank,{},{FormData});app.click('edit-todo',{id:'t2'});m=app.modal();
+    assert.match(m,/name="category" class="field"><option value="" selected>—<\/option>/);assert.match(m,/name="priority" class="field"><option value="" selected>—<\/option>/);
+    app.submit('todo','t2',{title:'Việc trống',category:'',priority:'',due:'',assignee:'',status:'open',notes:''});await tick();
+    assert.deepEqual(ops(app),[],'lưu mà không đổi gì: không có lệnh');
+    // Ô dán nhiều dòng (mỗi dòng thành một dòng trên Sheet) không bị giới hạn độ dài
+    const withGroup=base();withGroup.guestGroups=[{id:'g1',name:'Nhà trai',guests:[]}];
+    app=boot(withGroup,{},{FormData});app.click('bulk-guests');
+    assert.match(app.modal(),/<textarea[^>]*name="lines"/);assert.doesNotMatch(app.modal(),/<textarea[^>]*name="lines"[^>]*maxlength/);
+    app=boot(st,{},{FormData});app.click('edit-schedule',{id:'e1'});
+    assert.doesNotMatch(app.modal(),/<textarea[^>]*name="taskLines"[^>]*maxlength/);assert.match(app.modal(),/<textarea[^>]*name="notes"[^>]*maxlength="5000"/);
     app=boot(base(),{},{FormData});app.click('new-todo');
     assert.match(app.modal(),/name="due" type="date" value=""/,'ô ngày trống vẫn là ô chọn ngày');
   }

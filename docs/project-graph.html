@@ -126,7 +126,7 @@ ol.flow li{margin:8px 0}
           <li><code>update()</code> so <code>rowsFor(state)</code> với lần trước <b>theo ID</b> bằng <code>diffRows()</code> <span class="loc">sheet-schema.js:79</span> → lệnh <code>add</code> / <code>update</code> (chỉ các ô đổi) / <code>delete</code> → <code>persist()</code> → <code>render()</code> → <code>sheetStore.enqueue(lệnh)</code> (tab phụ: <code>SheetStore.append()</code>).</li>
           <li><code>enqueue()</code> <span class="loc">sheet-sync.js:100</span> gộp lệnh chưa gửi của cùng một dòng (<code>compactOps()</code>), lưu vào <code>wedding-planner-sheet-ops-v1</code>, hẹn <code>flush()</code> sau 450 ms.</li>
           <li><code>flush()</code>: gửi từng lượt ≤ 200 lệnh, đánh dấu <code>sent</code> trước khi gửi → <code>POST {ops}</code>.</li>
-          <li>Apps Script <code>doPost()</code> <span class="loc">Code.gs:212</span>: kiểm tra từng lệnh (<code>validateOp_</code>; lệnh sai thành <code>rejected</code>, lệnh khác vẫn ghi), khóa, bỏ qua <code>opId</code> đã làm (CacheService 6 giờ), <code>apply_()</code> tìm dòng theo ID và đọc lại ô ID trên Sheet (<code>locate_</code>): thêm cuối (ID đã có → <code>exists</code>, không ghi đè) / ghi ô / <code>deleteRow</code> (xóa cha kèm con). Ô bắt đầu bằng <code>=</code> được lưu thành chữ. Không có thao tác ghi lại cả tab.</li>
+          <li>Apps Script <code>doPost()</code> <span class="loc">Code.gs:224</span>: kiểm tra từng lệnh (<code>validateOp_</code>; lệnh sai thành <code>rejected</code>, lệnh khác vẫn ghi), khóa, bỏ qua <code>opId</code> đã làm (CacheService 6 giờ), <code>apply_()</code> tìm dòng theo ID và đọc lại ô ID trên Sheet (<code>locate_</code>): thêm cuối (ID đã có → <code>exists</code>, không ghi đè) / ghi ô / <code>deleteRow</code> (xóa cha kèm con). Ô bắt đầu bằng <code>=</code> được lưu thành chữ. Không có thao tác ghi lại cả tab.</li>
           <li>Phản hồi <code>{results, matrices}</code> → bỏ lệnh đã gửi khỏi hàng đợi → <code>onRemote(view())</code> thay dữ liệu web. <code>missing</code> / <code>missing-parent</code> → báo người dùng; <code>rejected</code> → lưu bản sao trên máy rồi báo kèm lý do; <code>exists</code> / <code>duplicate</code> → không báo.</li>
         </ol>
         <h2 style="margin-top:18px">Thao tác thủ công trong Cài đặt</h2>
@@ -158,7 +158,7 @@ ol.flow li{margin:8px 0}
   </section>
 
   <section id="p-data" role="tabpanel" aria-labelledby="t-data" hidden>
-    <p class="note">Mỗi tab có cột <code>STT</code> (công thức) ở A, ID/khóa ở B. Ánh xạ cột ↔ state ở <code>sheet-schema.js:32</code> (<code>rowsFor</code>) và <code>:42</code> (<code>parse</code>); kiểu ô ở <code>Code.gs:18–20</code>.</p>
+    <p class="note">Mỗi tab có cột <code>STT</code> (công thức) ở A, ID/khóa ở B. Ánh xạ cột ↔ state ở <code>sheet-schema.js:36</code> (<code>rowsFor</code>) và <code>:46</code> (<code>parse</code>); kiểu ô ở <code>Code.gs:18–20</code>.</p>
     <div class="cols-wrap" id="datacards"></div>
   </section>
 
@@ -239,8 +239,8 @@ const NODES=[
   role:'Dán vào Apps Script, triển khai Web App "Bất kỳ ai". Sửa xong phải tạo phiên bản triển khai mới.',
   fns:[['COLUMNS / BOOLEAN_COLS / NUMBER_COLS',7,'Phải khớp sheet-schema.js'],['output_',22,'JSON hoặc JSONP'],['matrix_ / value_',48,'Đọc tab, chuẩn hóa ô, bỏ dấu \' trước =' ],
    ['snapshot_',71,'Đọc 7 tab có khóa'],['doGet',79,'Trả {matrices}'],['cell_',93,'Ô chữ bắt đầu bằng = ghi kèm dấu \''],['validateOp_',107,'Kiểm tra một lệnh (sai → rejected)'],
-   ['locate_',144,'Tìm dòng theo ID, đọc lại ô ID trước khi ghi'],['append_',160,'Thêm cuối, chỉ dùng lại dòng thật sự trống'],
-   ['apply_',184,'Thêm (ID đã có → exists)/sửa ô/xóa theo ID, xóa cha kèm con'],['doPost',212,'POST {ops}: lỗi cấp yêu cầu, loại lệnh sai, bỏ opId đã làm, ghi, trả {results, matrices}']]},
+   ['locate_',144,'Tìm dòng theo ID, đọc lại ô ID trước khi ghi'],['append_',165,'Thêm cuối, chỉ dùng lại dòng trống, đọc lại dòng đích trước khi ghi'],
+   ['apply_',195,'Thêm (ID đã có → exists)/sửa ô/xóa theo ID, xóa cha kèm con'],['doPost',224,'POST {ops}: lỗi cấp yêu cầu, loại lệnh sai, bỏ opId đã làm, ghi, trả {results, matrices}']]},
  {id:'sheet',file:'',layer:'ext',x:620,y:510,title:'Google Sheets',sub:'7 tab dữ liệu',
   role:'Nguồn dữ liệu chính. Xem tab "Dữ liệu 7 tab".',fns:[]},
  {id:'tests',file:'tests/',layer:'test',x:40,y:400,title:'tests/*.cjs',sub:'npm test · node --test',

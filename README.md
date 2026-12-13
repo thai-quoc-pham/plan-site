@@ -49,12 +49,12 @@ Nếu sửa mã Apps Script sau khi triển khai, vào **Triển khai → Quản
 
 - **Google Sheet là dữ liệu gốc.** Mở trang: website tải bảy tab từ Sheet và hiển thị đúng dữ liệu đó (cộng các thay đổi còn chờ gửi). Dữ liệu cũ trên máy khác Sheet được lưu thành bản sao trong Cài đặt, **không bao giờ được ghi lên Sheet một cách tự động**. Vì vậy dữ liệu trên máy bị trống hay hỏng cũng không làm trống Sheet.
 - **Mỗi thao tác chỉ đụng đúng dòng đó.** Thêm, sửa, xóa hoặc đánh dấu trên web tạo một lệnh theo ID (`add`, `update`, `delete`), xếp vào hàng đợi trên máy rồi gửi. Apps Script tìm dòng theo cột ID (tab Cài đặt: cột `Khóa`):
-  - thêm: chưa có ID thì thêm dòng cuối; đã có thì **không ghi gì** (lệnh gửi lại, kể cả sau nhiều giờ, không ghi đè dữ liệu mới hơn). Dòng cuối tab chỉ được dùng lại khi thật sự trống; dòng gõ tay chưa có ID được giữ nguyên;
+  - thêm: chưa có ID thì thêm dòng cuối; đã có thì **không ghi gì** (lệnh gửi lại, kể cả sau nhiều giờ, không ghi đè dữ liệu mới hơn). Dòng cuối tab chỉ được dùng lại khi thật sự trống; dòng gõ tay chưa có ID được giữ nguyên (nhưng website sẽ báo lỗi “thiếu ID/khóa” cho đến khi bạn điền ID hoặc xóa dòng đó trên Sheet);
   - sửa: chỉ ghi các ô đã đổi, các ô khác giữ bản trên Sheet, nên hai nơi sửa hai ô khác nhau của cùng một dòng đều được giữ; cùng một ô thì lần ghi sau thắng;
   - xóa: xóa đúng dòng đó; xóa sự kiện thì xóa luôn checklist của nó, xóa nhóm khách thì xóa luôn khách trong nhóm;
   - dòng đã bị xóa trên Sheet thì lệnh sửa được bỏ qua và website báo; thêm khách vào nhóm đã bị xóa trên Sheet cũng được bỏ qua;
   - trước khi ghi hay xóa, Apps Script đọc lại ô ID ở dòng đó; nếu ai vừa chèn, xóa hay sắp xếp dòng trực tiếp trên Sheet thì đọc lại cả tab và tìm lại dòng. Vẫn nên tránh sắp xếp tab đúng lúc web đang đồng bộ;
-  - nội dung bắt đầu bằng `=` (vd. `=))`) được lưu thành chữ, không thành công thức;
+  - nội dung bắt đầu bằng `=` (vd. `=))`) được lưu thành chữ, không thành công thức (Apps Script ghi thêm dấu `'` phía trước và bỏ dấu đó khi đọc; vì vậy nội dung tự gõ bắt đầu bằng `'=` sẽ mất dấu `'`);
   - một lệnh sai (vd. ô dài hơn 10.000 ký tự) chỉ bị loại riêng, các lệnh khác vẫn được ghi; website lưu bản sao trên máy trong Cài đặt rồi báo lý do, nên hàng đợi không bị kẹt.
   Apps Script nhớ mã lệnh đã làm trong 6 giờ: lệnh gửi lại (mất phản hồi, gửi khi đóng trang) không được làm lần hai. Không có lệnh nào xóa hay ghi lại cả tab; một lần gửi có tối đa 50 lệnh xóa, và một thao tác trên web xóa hơn 3 dòng cùng lúc thì website không gửi các lệnh xóa đó.
 - Mất mạng hoặc Apps Script tạm lỗi khi gửi: lệnh vẫn nằm trong hàng đợi trên máy, website tự thử lại (2, 5, 15, 30, 60 giây) và thử ngay khi có mạng lại hoặc khi quay lại trang. Nếu lần tải Sheet lúc mở trang thất bại, website tự tải lại khi có mạng lại hoặc khi quay lại trang, rồi gửi các thay đổi đã làm trong lúc chờ. Dòng trạng thái cho biết số thay đổi chờ gửi; nút **Cài đặt → Thử đồng bộ lại** thử ngay.

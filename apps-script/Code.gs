@@ -157,20 +157,31 @@ function dataRows_(matrix) {
     if (ranges.length) t.sheet.getRangeList(ranges).setNumberFormat('@');
   }
 
-  function append_(t, row) {
-    let index = t.rows.length;
-    // Chỉ dùng lại dòng cuối thật sự trống (mọi ô trống hoặc hộp kiểm chưa đánh dấu); dòng gõ tay chưa có ID được giữ.
-    while (index > 0 && t.rows[index - 1].every(value => value === '' || value === false)) index--;
-    const sheetRow = index + 2, max = t.sheet.getMaxRows();
-    if (sheetRow > max) {
-      t.sheet.insertRowsAfter(max, sheetRow - max);
-      if (t.serial) t.sheet.getRange(max + 1, 1, sheetRow - max, 1).setFormulas(Array.from({length:sheetRow - max}, (_, i) =>
-        ['=IFERROR(COUNTA($B$2:B' + (max + 1 + i) + ')/(B' + (max + 1 + i) + '<>""))']));
+  const blank_ = value => value === '' || value === false;   // ô trống hoặc hộp kiểm chưa đánh dấu
+
+  // Thêm cuối tab. Dòng đích được đọc lại ngay trước khi ghi: người sửa tay có thể vừa chèn hay thêm dòng sau khi tab
+  // được đọc. Không còn trống thì đọc lại tab và tính lại; vẫn lệch thì báo bận để web tự gửi lại (lệnh đã ghi trong lượt
+  // này không bị làm lần hai: thêm → exists, sửa/xóa ghi lại y như cũ).
+  function append_(book, tabs, name, row) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const t = tab_(book, tabs, name);
+      let index = t.rows.length;
+      // Chỉ dùng lại dòng cuối thật sự trống; dòng gõ tay chưa có ID được giữ.
+      while (index > 0 && t.rows[index - 1].every(blank_)) index--;
+      const sheetRow = index + 2, max = t.sheet.getMaxRows();
+      if (sheetRow <= max && !t.sheet.getRange(sheetRow, t.first, 1, row.length).getValues()[0].every(blank_)) { delete tabs[name]; continue; }
+      if (sheetRow > max) {
+        t.sheet.insertRowsAfter(max, sheetRow - max);
+        if (t.serial) t.sheet.getRange(max + 1, 1, sheetRow - max, 1).setFormulas(Array.from({length:sheetRow - max}, (_, i) =>
+          ['=IFERROR(COUNTA($B$2:B' + (max + 1 + i) + ')/(B' + (max + 1 + i) + '<>""))']));
+      }
+      if (BOOLEAN_COLS[t.name]) t.sheet.getRange(sheetRow, t.first + BOOLEAN_COLS[t.name] - 1).insertCheckboxes();
+      textFormat_(t, sheetRow, row.map((_, i) => i + 1));
+      t.sheet.getRange(sheetRow, t.first, 1, row.length).setValues([row]);
+      t.rows[index] = row.slice();
+      return;
     }
-    if (BOOLEAN_COLS[t.name]) t.sheet.getRange(sheetRow, t.first + BOOLEAN_COLS[t.name] - 1).insertCheckboxes();
-    textFormat_(t, sheetRow, row.map((_, i) => i + 1));
-    t.sheet.getRange(sheetRow, t.first, 1, row.length).setValues([row]);
-    t.rows[index] = row.slice();
+    throw new Error('Sheet đang được cập nhật, vui lòng thử lại.');
   }
 
   function deleteRows_(t, list) {
@@ -187,11 +198,11 @@ function dataRows_(matrix) {
       if (parent && !indexes_(tab_(book, tabs, parent), String(op.row[1])).length) return 'missing-parent';
       // ID đã có: lệnh gửi lại (có thể sau nhiều giờ) không được ghi đè dữ liệu mới hơn trên Sheet.
       if (locate_(book, tabs, op.tab, op.id).length) return 'exists';
-      append_(tabs[op.tab], op.row);
+      append_(book, tabs, op.tab, op.row);
       return 'ok';
     }
-    const found = locate_(book, tabs, op.tab, op.id), t = tabs[op.tab];
     if (op.type === 'update') {
+      const found = locate_(book, tabs, op.tab, op.id), t = tabs[op.tab];
       if (!found.length) return 'missing';
       const parentColumn = COLUMNS[op.tab][1];
       if (parent && parentColumn in op.fields && !indexes_(tab_(book, tabs, parent), String(op.fields[parentColumn])).length) return 'missing-parent';
@@ -205,7 +216,8 @@ function dataRows_(matrix) {
     }
     const child = CHILDREN[op.tab];
     if (child) { const list = locate_(book, tabs, child, op.id, 1); deleteRows_(tabs[child], list); }
-    deleteRows_(t, found);   // tab con là tab khác nên `found` của tab này vẫn đúng
+    // Tìm dòng cha sau khi xóa xong dòng con, để khoảng hở giữa lúc kiểm tra và lúc xóa là nhỏ nhất.
+    const list = locate_(book, tabs, op.tab, op.id); deleteRows_(tabs[op.tab], list);
     return 'ok';
   }
 

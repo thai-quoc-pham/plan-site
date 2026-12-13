@@ -97,6 +97,18 @@ test('dòng bị xóa tay sau khi đọc tab: xóa sự kiện vẫn xóa đúng
   assert.deepEqual(rows('Checklist').map(r=>r[0]),['c3']);
 });
 
+test('dòng bị chèn tay lên đầu sau khi đọc tab: thêm không ghi đè dòng có ID',()=>{
+  seeded();insertAbove();
+  assert.deepEqual(post({ops:[op('add','Công việc','t9',{row:todoRow('t9','Mới')})]}).results.map(r=>r.status),['ok']);
+  assert.deepEqual(rows('Công việc').map(r=>r[0]+':'+r[1]),['t0:Việc chèn tay','t1:Việc 1','t2:Việc 2','t9:Mới']);
+});
+
+test('dòng bị thêm tay ở cuối sau khi đọc tab: thêm không ghi đè dòng đó',()=>{
+  seeded();sheets['Công việc'].afterRead=()=>{data['Công việc'].push(['','tHand','Gõ tay','','','','','','',''])};
+  post({ops:[op('add','Công việc','t9',{row:todoRow('t9','Mới')})]});
+  assert.deepEqual(rows('Công việc').map(r=>r[0]+':'+r[1]),['t1:Việc 1','t2:Việc 2','tHand:Gõ tay','t9:Mới']);
+});
+
 test('dòng cuối có ID trống nhưng có dữ liệu gõ tay không bị ghi đè',()=>{
   seeded();data['Khách mời'].push(['','','g1','Khách gõ tay trên Sheet','0909','','','','',false,'']);
   post({ops:[op('add','Khách mời','p9',{row:guestRow('p9','g1','Từ web')})]});
