@@ -56,9 +56,11 @@
       if (!Array.isArray(rows) || !rows.length) throw Error(`Thiếu tab ${name}.`);
       const hasSerial = str(rows[0][0]) === 'STT';
       const expected = hasSerial ? columns[name] : dataColumns[name];
-      if (expected.some((h, i) => str(rows[0][i]) !== h)) throw Error(`Sai tên cột trong tab ${name}.`);
+      const lenient = optionalTabs.includes(name);   // tab mới: tiêu đề sai coi như rỗng, dòng thiếu ID bị bỏ (không chặn tải)
+      if (expected.some((h, i) => str(rows[0][i]) !== h)) { if (lenient) return []; throw Error(`Sai tên cột trong tab ${name}.`); }
       return rows.slice(1).map(row => hasSerial ? row.slice(1) : row).filter((row, index) => {
         if (str(row[0]).trim()) return true;
+        if (lenient) return false;
         if (row.slice(1).some(v => v !== false && str(v).trim() !== '')) throw Error(`Tab ${name}, dòng ${index+2}: thiếu ID/khóa ở cột A.`);
         return false;
       });
@@ -74,7 +76,7 @@
     for (const r of body('Khách mời')) { const group = groups.get(str(r[1])); if (!group) throw Error(`Khách mời có ID nhóm không tồn tại: ${str(r[1])}`); group.guests.push({id:str(r[0]), name:str(r[2]), phone:str(r[3]), plus:number(r[4]), rsvp:str(r[5]) || 'pending', checkedCount:number(r[6]), table:str(r[7]), invited:bool(r[8]), note:str(r[9])}); }
     const budget = body('Ngân sách').map(r => ({id:str(r[0]), name:str(r[1]), category:str(r[2]), estimate:optionalMoney(r[3]), actual:optionalMoney(r[4]), paid:optionalMoney(r[5]), vendor:str(r[6]), due:day(r[7]), note:str(r[8])}));
     // Bàn tiệc: sức chứa trống hoặc số nguyên ≥ 1 (trống = dùng meta.tableSize); phía lạ → 'chung'; sắp theo Thứ tự.
-    const tables = body('Bàn tiệc').map((r, i) => ({id:str(r[0]), code:str(r[1]), capacity:Number(r[2]) >= 1 && str(r[2]).trim() !== '' ? Math.floor(Number(r[2])) : '', side:['trai', 'gai', 'chung'].includes(str(r[3]).trim()) ? str(r[3]).trim() : 'chung', location:str(r[4]), note:str(r[5]), order:number(r[6]) || i + 1})).sort((a, b) => a.order - b.order).map(({order, ...t}) => t);
+    const tables = body('Bàn tiệc').map((r, i) => ({id:str(r[0]), code:str(r[1]), capacity:typeof r[2] !== 'boolean' && str(r[2]).trim() !== '' && Number.isFinite(Number(r[2])) && Number(r[2]) >= 1 ? Math.floor(Number(r[2])) : '', side:['trai', 'gai', 'chung'].includes(str(r[3]).trim()) ? str(r[3]).trim() : 'chung', location:str(r[4]), note:str(r[5]), order:number(r[6]) || i + 1})).sort((a, b) => a.order - b.order).map(({order, ...t}) => t);
     const seatRules = body('Ràng buộc chỗ ngồi').map(r => ({id:str(r[0]), a:str(r[1]).trim(), b:str(r[2]).trim(), kind:str(r[3]).trim()})).filter(r => r.a && r.b && r.a !== r.b && ['cung', 'khac'].includes(r.kind));
     return {version:2, meta, schedule, todos, budget, guestGroups, tables, seatRules};
   }

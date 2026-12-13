@@ -34,6 +34,12 @@ const dirty=schema.matrixFor(state);
 // [STT, ID, Mã bàn, Sức chứa, Phía, Vị trí, Ghi chú, Thứ tự]
 dirty['Bàn tiệc']=[dirty['Bàn tiệc'][0],[1,'t0','A',0,'x','','',4],[2,'t1','B','abc','trai','','',3],[3,'t2','C',-3,'gai','','',2],[4,'t3','D',7.8,'xyz','','',1]];
 assert.deepEqual(schema.parse(dirty,state).tables.map(t=>[t.id,t.capacity,t.side]),[['t3',7,'chung'],['t2','','gai'],['t1','','trai'],['t0','','chung']]);
+dirty['Bàn tiệc']=[dirty['Bàn tiệc'][0],[1,'',  'A','','','',1],[2,'ok','B','Infinity','','',2],[3,'ok2','C',true,'','',3],[4,'ok3','D',Infinity,'','',4]];
+assert.deepEqual(schema.parse(dirty,state).tables.map(t=>[t.id,t.capacity]),[['ok',''],['ok2',''],['ok3','']]);
+const badHead=schema.matrixFor(state);for(const t of ['Bàn tiệc','Ràng buộc chỗ ngồi']){badHead[t][0]=[...badHead[t][0]];badHead[t][0][2]='Sai';}
+assert.deepEqual([schema.parse(badHead,state).tables,schema.parse(badHead,state).seatRules],[[],[]]);
+const noIdRule=schema.matrixFor(state);noIdRule['Ràng buộc chỗ ngồi'].push([9,'','p1','p2','cung']);
+assert.deepEqual(schema.parse(noIdRule,state).seatRules.map(r=>r.id),['r1','r2']);
 const badRules=schema.matrixFor(state);
 // [STT, ID, Khách A, Khách B, Loại]
 badRules['Ràng buộc chỗ ngồi']=[badRules['Ràng buộc chỗ ngồi'][0],[1,'a','p1','p2','cung'],[2,'b','p1','p2','la'],[3,'c','','p2','cung'],[4,'d','p3','p3','khac']];
