@@ -407,6 +407,14 @@ assert.deepEqual(ops(app).map(o=>o.id),['t1']);
     assert.equal(saved(app).tables.length,2);assert.match(asked,/3 khách/);assert.match(asked,/Chưa xếp/);
     app.win.confirm=m=>{asked=m;return true};app.click('delete-table',{id:'t1'});
     assert.deepEqual(saved(app).tables.map(t=>t.id),['t2']);assert.deepEqual(saved(app).guestGroups[0].guests.map(p=>p.table),['','','','2']);
+    // Hai bàn trùng mã ('1' và '01'): xóa hay đổi mã một bàn không đụng khách của bàn còn lại
+    const dupTables=()=>mk([tb('t1','1'),tb('t2','01')],[gu('a','1'),gu('b','1'),gu('c','1')]);
+    app=boot(dupTables(),{},{FormData});asked='';app.win.confirm=m=>{asked=m;return true};app.click('delete-table',{id:'t2'});
+    assert.deepEqual(saved(app).tables.map(t=>t.id),['t1']);assert.deepEqual(saved(app).guestGroups[0].guests.map(p=>p.table),['1','1','1'],'xóa bàn trùng mã: khách vẫn ở Bàn 1');
+    assert.doesNotMatch(asked,/\d+ khách/,'không báo số khách sẽ về Chưa xếp');assert.match(asked,/Bàn 1/);
+    app=boot(dupTables(),{},{FormData});app.click('edit-table',{id:'t2'});
+    app.submit('table','t2',{code:'9',capacity:'',side:'chung',location:'',note:''});await tick();
+    assert.deepEqual(saved(app).tables.map(t=>t.code),['1','9']);assert.deepEqual(saved(app).guestGroups[0].guests.map(p=>p.table),['1','1','1'],'đổi mã bàn trùng mã: khách không chuyển sang Bàn 9');
     // Thêm nhiều bàn
     app=boot(mk([tb('t1','1'),tb('t2','2')],[]),{},{FormData});app.click('tables-bulk');assert.match(app.modal(),/name="count"/);assert.match(app.modal(),/name="capacity"/);
     app.submit('tables-bulk','',{count:'3',capacity:'12'});await tick();

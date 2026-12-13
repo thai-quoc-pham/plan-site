@@ -489,6 +489,8 @@ function openTablesBulk(){
 /* Mã bàn khách đang ghi, theo cách viết đầu tiên gặp (đã cắt khoảng trắng). */
 function usedCodes(){const m=new Map();for(const p of flatGuests()){const raw=String(p.table||'').trim(),k=Seat.tableKey(raw);if(k&&!m.has(k))m.set(k,raw)}return m}
 const tableGuests=key=>flatGuests().filter(p=>Seat.tableKey(p.table)===key);
+/* Bàn khác đã khai báo cùng mã với bàn t (vd. '1' và '01'): khi có, khách mang mã đó không thuộc riêng bàn t. */
+const sameKeyTable=t=>{const k=Seat.tableKey(t.code);return k?state.tables.find(x=>x.id!==t.id&&Seat.tableKey(x.code)===k):undefined};
 const tableCapacity=v=>{if(String(v??'').trim()==='')return'';const n=Math.floor(Number(v));if(!Number.isFinite(n)||n<1)throw Error('Sức chứa phải từ 1 người trở lên.');return n};
 function openBulkGuests(){
  showModal('Thêm nhiều khách','Dán danh sách: mỗi dòng một khách. Hỗ trợ tên +2, ghi chú.',sel('groupId','Thêm vào nhóm',state.guestGroups[0]?.id||'',groupOptions(),true)+txt('lines','Danh sách tên (mỗi dòng một khách)','','Nguyễn Văn A +2, bạn đại học\nTrần Thị B\nLê Văn C +1, ăn chay',0),'bulk','','', 'Thêm khách');
@@ -586,7 +588,7 @@ async function submitForm(ev){
    if(dup){toast(`Mã bàn đã có: ${Seat.tableLabel(dup.code)}.`,true);return}
    const prev=findById(state.tables,oldId),capacity=tableCapacity(data.capacity);
    const next={...(prev||{}),id:oldId||id(),code,capacity,side:['trai','gai','chung'].includes(data.side)?data.side:'chung',location:String(data.location||'').trim(),note:data.note||''};
-   if(prev){const oldKey=Seat.tableKey(prev.code);if(oldKey&&prev.code!==code)for(const g of state.guestGroups)for(const p of g.guests)if(Seat.tableKey(p.table)===oldKey)p.table=code;state.tables[state.tables.indexOf(prev)]=next}else state.tables.push(next);
+   if(prev){const oldKey=Seat.tableKey(prev.code);if(oldKey&&prev.code!==code&&!sameKeyTable(prev))for(const g of state.guestGroups)for(const p of g.guests)if(Seat.tableKey(p.table)===oldKey)p.table=code;state.tables[state.tables.indexOf(prev)]=next}else state.tables.push(next);
   }else if(kind==='tables-bulk'){
    const count=Math.floor(Number(data.count));if(!Number.isFinite(count)||count<1||count>50)throw Error('Số bàn cần thêm từ 1 đến 50.');
    const capacity=tableCapacity(data.capacity);
@@ -778,9 +780,10 @@ function handleAction(act,el){
   case 'new-table':openTable();break;
   case 'edit-table':openTable(targetId);break;
   case 'tables-bulk':openTablesBulk();break;
-  case 'delete-table':{const t=findById(state.tables,targetId);if(!t)break;const key=Seat.tableKey(t.code),seated=key?tableGuests(key):[],people=seated.reduce((s,p)=>s+party(p),0);
-   if(!window.confirm(`Xóa ${Seat.tableLabel(t.code)}? ${seated.length} khách (${people} người) đang ngồi bàn này sẽ về “Chưa xếp”. Khách không bị xóa.`))break;
-   if(key)for(const g of state.guestGroups)for(const p of g.guests)if(Seat.tableKey(p.table)===key)p.table='';
+  case 'delete-table':{const t=findById(state.tables,targetId);if(!t)break;const key=Seat.tableKey(t.code),twin=sameKeyTable(t),seated=key&&!twin?tableGuests(key):[],people=seated.reduce((s,p)=>s+party(p),0);
+   // Còn bàn khác cùng mã ('1' và '01'): khách mang mã này thuộc bàn đó, không đưa về Chưa xếp.
+   if(!window.confirm(twin?`Xóa ${Seat.tableLabel(t.code)}? ${Seat.tableLabel(twin.code)} cùng mã nên khách đang ghi mã này vẫn ngồi ${Seat.tableLabel(twin.code)}. Khách không bị xóa.`:`Xóa ${Seat.tableLabel(t.code)}? ${seated.length} khách (${people} người) đang ngồi bàn này sẽ về “Chưa xếp”. Khách không bị xóa.`))break;
+   if(key&&!twin)for(const g of state.guestGroups)for(const p of g.guests)if(Seat.tableKey(p.table)===key)p.table='';
    state.tables=state.tables.filter(x=>x.id!==targetId);update();break;}
   case 'move-table':{const idx=state.tables.findIndex(t=>t.id===targetId),next=idx+Number(el.dataset.dir);if(idx>=0&&next>=0&&next<state.tables.length){[state.tables[idx],state.tables[next]]=[state.tables[next],state.tables[idx]];update()}break;}
   case 'tables-from-codes':{if(state.tables.length)break;const codes=[...usedCodes()].map(([key,code])=>({key,code})),isNum=c=>/^\d+$/.test(c.key);
