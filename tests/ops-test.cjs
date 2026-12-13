@@ -1,0 +1,99 @@
+/* Lệnh thêm/sửa/xóa theo ID: sinh từ hai bản dữ liệu, gộp trong hàng đợi, áp lên dữ liệu Sheet. */
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const schema=require('../sheet-schema.js');
+const {diffRows,compactOps,applyOps,stateFromRows,rowsFor}=schema;
+const guest=(id,name,extra={})=>({id,name,phone:'',plus:0,rsvp:'pending',checkedCount:0,table:'',invited:false,note:'',...extra});
+const todo=(id,title,status='open')=>({id,title,category:'Khác',priority:'normal',due:'',assignee:'',status,notes:'',origin:''});
+const event=(id,tasks=[])=>({id,date:'2027-03-16',start:'09:00',end:'',title:'Sự kiện '+id,kind:'',venue:'',owner:'',status:'planned',notes:'',major:false,tasks});
+const base=()=>({version:2,meta:{bride:'A',groom:'B',weddingDate:'2027-03-16',venue:'',tableSize:10,budgetTarget:''},
+  schedule:[event('e1',[{id:'c1',title:'Đón khách',done:false}])],todos:[todo('t1','Việc 1'),todo('t2','Việc 2')],budget:[],
+  guestGroups:[{id:'g1',name:'Nhà trai',guests:[guest('p1','An'),guest('p2','Bình')]},{id:'g2',name:'Nhà gái',guests:[]}]});
+const strip=ops=>ops.map(({opId,...op})=>op);
+const diff=(a,b,opts)=>diffRows(rowsFor(a),rowsFor(b),opts);
+
+test('không đổi gì → không có lệnh',()=>{assert.deepEqual(diff(base(),base()),[])});
+
+test('thêm, sửa, xóa một dòng theo ID',()=>{
+  const after=base();after.todos.push(todo('t3','Việc 3'));after.todos[0].status='done';after.budget=[];after.todos.splice(1,1);
+  const ops=diff(base(),after);
+  assert.ok(ops.every(op=>typeof op.opId==='string'&&op.opId.length>=8));
+  assert.equal(new Set(ops.map(op=>op.opId)).size,ops.length);
+  assert.deepEqual(strip(ops),[
+    {type:'update',tab:'Công việc',id:'t1',fields:{'Trạng thái':'done'}},
+    {type:'add',tab:'Công việc',id:'t3',row:['t3','Việc 3','Khác','normal','','','open','','']},
+    {type:'delete',tab:'Công việc',id:'t2'}]);
+});
+
+test('máy trống so với dữ liệu thật: chặn bằng allowDelete=false',()=>{
+  const empty={...base(),schedule:[],todos:[],guestGroups:[]};
+  assert.ok(diff(base(),empty).some(op=>op.type==='delete'));
+  assert.deepEqual(diff(base(),empty,{allowDelete:false}),[]);
+});
+
+test('xóa dòng cha chỉ sinh lệnh xóa dòng cha (Sheet tự xóa dòng con)',()=>{
+  const after=base();after.guestGroups.shift();after.schedule=[];
+  assert.deepEqual(strip(diff(base(),after)).filter(op=>op.type==='delete'),[
+    {type:'delete',tab:'Lịch trình',id:'e1'},{type:'delete',tab:'Nhóm khách',id:'g1'}]);
+});
+
+test('đổi thứ tự nhóm: chỉ cập nhật cột Thứ tự; đổi thứ tự dòng không sinh lệnh',()=>{
+  const after=base();after.guestGroups.reverse();
+  assert.deepEqual(strip(diff(base(),after)),[
+    {type:'update',tab:'Nhóm khách',id:'g2',fields:{'Thứ tự':1}},{type:'update',tab:'Nhóm khách',id:'g1',fields:{'Thứ tự':2}}]);
+  const todos=base();todos.todos.reverse();assert.deepEqual(diff(base(),todos),[]);
+});
+
+test('Cài đặt dùng Khóa làm ID; chuyển khách sang nhóm khác là sửa cột ID nhóm',()=>{
+  const after=base();after.meta.venue='Sảnh A';after.guestGroups[1].guests.push(after.guestGroups[0].guests.pop());
+  assert.deepEqual(strip(diff(base(),after)),[
+    {type:'update',tab:'Cài đặt',id:'venue',fields:{'Giá trị':'Sảnh A'}},{type:'update',tab:'Khách mời',id:'p2',fields:{'ID nhóm':'g2'}}]);
+});
+
+test('addOnly chỉ sinh lệnh thêm',()=>{
+  const after=base();after.todos[0].title='Khác';after.todos.push(todo('t9','Mới'));
+  assert.deepEqual(strip(diff(base(),after,{addOnly:true})).map(op=>op.type+op.id),['addt9']);
+});
+
+test('compactOps gộp lệnh chưa gửi của cùng một dòng',()=>{
+  const op=(type,id,more={})=>({opId:type+id+Math.random(),type,tab:'Công việc',id,...more});
+  const row=['t3','Việc 3','Khác','normal','','','open','',''];
+  let out=compactOps([op('add','t3',{row}),op('update','t3',{fields:{'Trạng thái':'done'}})]);
+  assert.equal(out.length,1);assert.equal(out[0].type,'add');assert.equal(out[0].row[6],'done');
+  assert.deepEqual(compactOps([op('add','t3',{row}),op('delete','t3')]),[]);
+  out=compactOps([op('update','t1',{fields:{'Công việc':'X'}}),op('update','t1',{fields:{'Trạng thái':'done'}})]);
+  assert.deepEqual(out.map(x=>x.fields),[{'Công việc':'X','Trạng thái':'done'}]);
+  out=compactOps([op('update','t1',{fields:{'Công việc':'X'}}),op('delete','t1')]);
+  assert.deepEqual(out.map(x=>x.type),['delete']);
+  // Lệnh đã gửi (sent) có thể đã lên Sheet: không gộp vào nó.
+  out=compactOps([op('add','t3',{row,sent:true}),op('delete','t3')]);
+  assert.deepEqual(out.map(x=>x.type),['add','delete']);
+  out=compactOps([op('update','t1',{fields:{a:1},sent:true}),op('update','t1',{fields:{b:2}})]);
+  assert.equal(out.length,2);
+  // Dòng khác tab cùng ID không bị gộp lẫn.
+  assert.equal(compactOps([op('delete','x'),{...op('delete','x'),tab:'Ngân sách'}]).length,2);
+});
+
+test('applyOps theo đúng quy tắc của Code.gs',()=>{
+  const rows=rowsFor(base());
+  const ops=[
+    {opId:'1',type:'add',tab:'Công việc',id:'t1',row:['t1','Ghi đè','Khác','normal','','','open','','']},
+    {opId:'2',type:'update',tab:'Công việc',id:'khong-co',fields:{'Trạng thái':'done'}},
+    {opId:'3',type:'delete',tab:'Nhóm khách',id:'g1'},
+    {opId:'4',type:'add',tab:'Khách mời',id:'p9',row:['p9','g1','Mồ côi','',0,'pending',0,'',false,'']},
+    {opId:'5',type:'delete',tab:'Ngân sách',id:'khong-co'},
+    {opId:'6',type:'update',tab:'Công việc',id:'t2',fields:{'Trạng thái':'done'}}];
+  const {rows:out,results}=applyOps(rows,ops);
+  assert.deepEqual(results.map(r=>r.status),['ok','missing','ok','missing-parent','ok','ok']);
+  assert.equal(out['Công việc'].length,2);assert.equal(out['Công việc'][0][1],'Ghi đè');assert.equal(out['Công việc'][1][6],'done');
+  assert.deepEqual(out['Nhóm khách'].map(r=>r[0]),['g2']);assert.deepEqual(out['Khách mời'],[]);
+  assert.equal(rows['Công việc'][0][1],'Việc 1','không sửa dữ liệu đầu vào');
+  const back=stateFromRows(out,base());
+  assert.deepEqual(back.guestGroups.map(g=>g.id),['g2']);assert.equal(back.todos[1].status,'done');
+});
+
+test('vòng diff → apply cho lại đúng dữ liệu sau khi sửa',()=>{
+  const after=base();after.todos[1].title='Đổi tên';after.guestGroups[0].guests.push(guest('p3','Cường'));after.schedule[0].tasks=[];after.meta.venue='X';
+  const {rows}=applyOps(rowsFor(base()),diff(base(),after));
+  assert.deepEqual(JSON.parse(JSON.stringify(stateFromRows(rows,base()))),JSON.parse(JSON.stringify(after)));
+});

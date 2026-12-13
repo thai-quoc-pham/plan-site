@@ -4,7 +4,7 @@
  */
 (() => {
 'use strict';
-const KEY='wedding-planner-local-v1', MIGRATION_KEY='wedding-planner-anonymous-sync-v1', CURRENT_VERSION=2;
+const KEY='wedding-planner-local-v1', CURRENT_VERSION=2;
 const Stats=window.WeddingStats,Charts=window.WeddingCharts;
 const $=(s,root=document)=>root.querySelector(s);
 const $$=(s,root=document)=>Array.from(root.querySelectorAll(s));
@@ -171,8 +171,11 @@ function normalizeState(o){
  x.todos=x.todos.map(i=>({...i,id:i.id||id()}));x.budget=x.budget.map(i=>({...i,id:i.id||id()}));
  x.meta.tableSize=Math.max(1,Math.floor(num(x.meta.tableSize)||10));return x;
 }
-let state=(()=>{try{const v=localStorage.getItem(KEY);return v?normalizeState(JSON.parse(v)):defaultState()}catch(ex){return defaultState()}})();
-const hadLocalData=!!localStorage.getItem(KEY);
+let localUnreadable=false;
+let state=(()=>{try{const v=localStorage.getItem(KEY);return v?normalizeState(JSON.parse(v)):defaultState()}catch(ex){localUnreadable=true;return defaultState()}})();
+const hadLocalData=!!localStorage.getItem(KEY)&&!localUnreadable;
+/* Dữ liệu máy không đọc được (đang là dữ liệu mẫu): bỏ hàng đợi bản cũ, không đổi nó thành lệnh từ dữ liệu mẫu. */
+if(localUnreadable)try{localStorage.removeItem(SheetStore.OLD_KEY)}catch{}
 let localChangedSinceBoot=false;
 let view={tab:'schedule',scheduleSearch:'',scheduleDate:'all',todoSearch:'',todoStatus:'all',todoCategory:'all',budgetSearch:'',budgetCategory:'all',budgetStatus:'all',budgetSort:'default',guestSearch:'',guestStatus:'all',guestInvite:'all',guestSort:'default',guestMode:'list',menu:false};
 /* Nhớ tab đang xem (qua các lần mở web) và vị trí cuộn (khi tải lại trong cùng thẻ trình duyệt). */
@@ -187,22 +190,33 @@ let syncStatus='✓ Đã lưu trên máy',syncStatusError=false;
 /* Chỉ một tab (giữ khóa SYNC_LOCK) đồng bộ Sheets; tab phụ chỉ lưu máy, tab ghi nhận thay đổi qua sự kiện storage. */
 const SYNC_LOCK='wedding-planner-sync',STATUS_KEY='wedding-planner-sync-status',FOLLOWER='Tab khác đang đồng bộ Google Sheets';
 let syncRole=navigator.locks?'waiting':'leader';   // waiting → leader | follower; không có navigator.locks thì như trước
-const waitingTabs=new Set();                        // tab sửa khi chưa biết vai trò (waiting); tab phụ không ghi: tab ghi nhận qua storage và tự lưu hàng đợi
 const setSyncStatus=(message,error=false)=>{syncStatus=message;syncStatusError=error;$$('[data-sync-status]').forEach(el=>{el.textContent=message;el.title=error?message:'';el.classList.toggle('sync-error',error)});if(syncRole==='leader')try{localStorage.setItem(STATUS_KEY,JSON.stringify({message,error}))}catch{}};
 const showFollowerStatus=()=>{let s=null;try{s=JSON.parse(localStorage.getItem(STATUS_KEY))}catch{}setSyncStatus(s?.message?`${FOLLOWER} · ${s.message}`:FOLLOWER,!!s?.error)};
 const followerToast=()=>toast(`${FOLLOWER}. Hãy thao tác ở tab đó, hoặc đóng tab đó rồi thử lại.`,true);
 const backup=reason=>LocalBackups.add(localStorage,state,reason);
-const rowsDiffer=(other,keep=new Set())=>{const a=SheetSchema.rowsFor(state),b=SheetSchema.rowsFor(other);return SheetSchema.names.some(name=>!keep.has(name)&&JSON.stringify(a[name])!==JSON.stringify(b[name]))};   // keep: tab giữ bản trên máy
-const remoteBaseline=remote=>{const rows=SheetSchema.rowsFor(remote);return Object.fromEntries(SheetSchema.names.map(name=>[name,JSON.stringify(rows[name])]))};
-const onMerge=(merged,tabs)=>{backup('Trước khi gộp với thay đổi trên Sheet');state=normalizeState(merged);previousRows=SheetSchema.rowsFor(state);persist();render();toast(`Đã gộp thay đổi từ nơi khác ở tab ${tabs.join(', ')}.`)};
-const makeStore=()=>new SheetStore(setSyncStatus,()=>state,{onMerge});
+const rowsDiffer=other=>{const a=SheetSchema.rowsFor(state),b=SheetSchema.rowsFor(other);return SheetSchema.names.some(name=>JSON.stringify(a[name])!==JSON.stringify(b[name]))};
+/* Sau mỗi lần gửi: dữ liệu web = bản Sheet vừa ghi + lệnh còn chờ gửi. */
+const onRemote=(next,notices)=>{state=normalizeState(next);previousRows=SheetSchema.rowsFor(state);persist();render();if(notices.length)toast(notices.join(' '),true)};
+const makeStore=()=>new SheetStore(setSyncStatus,()=>state,{onRemote});
 let sheetStore=makeStore();
 let previousRows=SheetSchema.rowsFor(state);
 const localStatus=()=>setSyncStatus(sheetStore.configured()?'✓ Đã lưu trên máy · Chờ tải Sheets':'Chỉ lưu trên máy · Chưa triển khai Apps Script',!sheetStore.configured());
 /* Đầy bộ nhớ: bỏ bớt bản sao trên máy cũ nhất rồi lưu lại, trước khi báo lỗi. */
 const persist=()=>{const save=()=>localStorage.setItem(KEY,JSON.stringify(state));try{try{save()}catch(err){if(!LocalBackups.isQuota(err)||!LocalBackups.makeRoom(localStorage,save))throw err}if(syncRole==='follower')showFollowerStatus();else if(!sheetStore.connected)localStatus()}catch(err){toast('Không lưu được dữ liệu: bộ nhớ trình duyệt đã đầy hoặc bị chặn.',true)}};
-const changedTabs=()=>{const rows=SheetSchema.rowsFor(state),changed=SheetSchema.names.filter(name=>JSON.stringify(rows[name])!==JSON.stringify(previousRows[name]));previousRows=rows;return changed};
-const update=(sync=true)=>{const changed=changedTabs();if(sync&&changed.length)localChangedSinceBoot=true;persist();render();if(!sync||!changed.length)return;if(syncRole==='leader')sheetStore.queue(changed);else if(syncRole==='waiting')changed.forEach(name=>waitingTabs.add(name))};
+/* Mỗi thao tác: so dòng trước/sau theo ID, sinh lệnh thêm/sửa/xóa cho đúng các dòng đó và xếp vào hàng đợi chung
+ * (tab đồng bộ gửi; tab phụ chỉ thêm vào hàng đợi). sync=false: dữ liệu vừa lấy từ Sheet, không sinh lệnh.
+ * allowDelete=false: khôi phục bản sao / JSON chỉ thêm hoặc sửa, không xóa dòng trên Sheet. */
+const MAX_DELETES_PER_ACTION=3;
+const queueOps=list=>{if(!list.length)return;if(syncRole==='leader')sheetStore.enqueue(list);else if(!SheetStore.append(localStorage,list))toast('Không lưu được thay đổi chờ gửi: bộ nhớ trình duyệt đã đầy.',true)};
+const update=(sync=true,{allowDelete=true}={})=>{
+ const rows=SheetSchema.rowsFor(state);let list=sync?SheetSchema.diffRows(previousRows,rows,{allowDelete}):[];previousRows=rows;
+ if(list.length)localChangedSinceBoot=true;
+ // Lưới an toàn: không thao tác nào trên giao diện xóa nhiều dòng một lúc; nếu có thì giữ nguyên Sheet.
+ const blocked=list.filter(o=>o.type==='delete').length>MAX_DELETES_PER_ACTION;
+ if(blocked)list=list.filter(o=>o.type!=='delete');
+ persist();render();queueOps(list);
+ if(blocked)toast('Không gửi lệnh xóa nhiều dòng cùng lúc lên Google Sheets; các dòng đó vẫn còn trên Sheet.',true);
+};
 const findById=(list,target)=>list.find(i=>i.id===target);
 const flatGuests=()=>state.guestGroups.flatMap(g=>g.guests.map(p=>({...p,groupId:g.id,groupName:g.name})));
 const party=p=>1+Math.max(0,Math.floor(num(p.plus)));
@@ -225,7 +239,7 @@ function layout(body){
  <div class="top-actions"><span id="save-status" data-sync-status role="status" aria-atomic="true" class="save-caption ${syncError?'sync-error':''}">${e(syncStatus)}</span>${btn(ico('edit')+`<span class="quick-profile-copy">Sửa tên và ngày cưới</span>`,'wedding-info','btn quick-profile',`aria-label="Sửa tên cô dâu, chú rể và ngày cưới" title="Sửa tên và ngày cưới"`)}${btn(ico('settings'),'settings','icon-btn','aria-label="Cài đặt" title="Cài đặt và sao lưu"')}</div></header>
  <nav class="mobile-nav" aria-label="Điều hướng điện thoại">${nav()}</nav>
  <section class="masthead"><div><h1>${tabTitle()}</h1><p>${tabDescription()}</p></div><div class="head-actions"><span class="date-pill">${ico('calendar')} ${e(weddingText(state.meta.weddingDate))} ${Number.isFinite(days)?`· ${days>=0?`còn ${days} ngày`:`đã qua ${-days} ngày`}`:''}</span>${headAction()}</div></section><div data-sync-status role="status" aria-atomic="true" class="mobile-sync-status ${syncError?'sync-error':''}">${e(syncStatus)}</div>
- ${body}<footer class="footer">${syncRole==='follower'?'Đang lưu trên trình duyệt · Tab khác gửi thay đổi lên Google Sheets':sheetStore.connected?'Tự đồng bộ Google Sheets · Dữ liệu máy được lưu để dự phòng':sheetStore.configured()?'Đang lưu trên trình duyệt · Chờ Google Sheets hoạt động trở lại':'Đang lưu trên trình duyệt · Cần triển khai Apps Script để đồng bộ'} · Có thể xuất bản sao lưu JSON</footer></div>`;
+ ${body}<footer class="footer">${syncRole==='follower'?'Đang lưu trên trình duyệt · Tab khác gửi thay đổi lên Google Sheets':sheetStore.connected?'Tự đồng bộ Google Sheets theo từng dòng · Dữ liệu máy được lưu để dự phòng':sheetStore.configured()?'Đang lưu trên trình duyệt · Chờ Google Sheets hoạt động trở lại':'Đang lưu trên trình duyệt · Cần triển khai Apps Script để đồng bộ'} · Có thể xuất bản sao lưu JSON</footer></div>`;
 }
 function empty(icon,title,description,action,label){return `<div class="empty">${ico(icon)}<h3>${title}</h3><p>${description}</p>${action?btn(ico('plus')+' '+label,action,'btn soft'):''}</div>`}
 function metric(label,number,sub,ic,tone='info'){return `<div class="metric tone-${tone}"><div class="metric-label">${ico(ic)}${label}</div><div class="metric-value">${number}</div><div class="metric-sub">${sub}</div></div>`}
@@ -386,17 +400,26 @@ function openBulkGuests(){
 const backupTime=at=>new Intl.DateTimeFormat('vi-VN',{hour:'2-digit',minute:'2-digit',day:'2-digit',month:'2-digit',year:'numeric'}).format(new Date(at));
 function backupSection(){
  const list=LocalBackups.list(localStorage);
- return `<div class="wide"><h3 class="settings-heading">Bản sao trên máy</h3><p class="small-text">Tự lưu trước khi dữ liệu trên máy bị thay thế (tải từ Sheets, gộp, khôi phục, xóa). Giữ ${LocalBackups.MAX} bản gần nhất.</p>${list.length?`<ul class="backup-list">${list.map((b,i)=>{const t=backupTime(b.at);return `<li><span><b>${e(t)}</b> · ${e(b.reason)}</span>${btn('Khôi phục','restore-backup','btn small',`data-id="${i}" data-at="${e(b.at)}" aria-label="Khôi phục bản sao lúc ${e(t)}"`)}</li>`}).join('')}</ul>`:'<p class="small-text">Chưa có bản sao nào.</p>'}</div>`;
+ return `<div class="wide"><h3 class="settings-heading">Bản sao trên máy</h3><p class="small-text">Tự lưu trước khi dữ liệu trên máy bị thay thế (tải từ Sheets, khôi phục, bỏ thay đổi chưa gửi). Giữ ${LocalBackups.MAX} bản gần nhất. <b>Khôi phục</b> ghi các dòng trong bản sao lên Sheet (thêm hoặc sửa); <b>Thêm dòng thiếu</b> chỉ thêm dòng Sheet chưa có. Cả hai không xóa dòng nào trên Sheet.</p>${list.length?`<ul class="backup-list">${list.map((b,i)=>{const t=backupTime(b.at);return `<li><span><b>${e(t)}</b> · ${e(b.reason)}</span><span class="stack">${btn('Khôi phục','restore-backup','btn small',`data-id="${i}" data-at="${e(b.at)}" aria-label="Khôi phục bản sao lúc ${e(t)}"`)}${btn('Thêm dòng thiếu','add-missing-backup','btn small',`data-id="${i}" data-at="${e(b.at)}" aria-label="Thêm lên Sheet các dòng chỉ có trong bản sao lúc ${e(t)}"`)}</span></li>`}).join('')}</ul>`:'<p class="small-text">Chưa có bản sao nào.</p>'}</div>`;
 }
+const findBackup=(index,at)=>{const b=LocalBackups.list(localStorage)[Number(index)];if(!b||(at&&String(b.at)!==String(at))){toast('Không tìm thấy bản sao này. Hãy mở lại Cài đặt.',true);return null}return b};
 function restoreBackup(index,at){
- const b=LocalBackups.list(localStorage)[Number(index)];
- if(!b||(at&&String(b.at)!==String(at))){toast('Không tìm thấy bản sao này. Hãy mở lại Cài đặt.',true);return}
- if(!window.confirm(`Khôi phục bản sao lúc ${backupTime(b.at)} (${b.reason})? Dữ liệu hiện tại sẽ được thay thế và tự ghi lên Google Sheets; dữ liệu hiện tại cũng được lưu thành một bản sao.`))return;
- backup('Trước khi khôi phục bản sao');state=normalizeState(b.state);view.scheduleDate='all';update();closeModal();toast('Đã khôi phục bản sao trên máy.');
+ const b=findBackup(index,at);if(!b)return;
+ if(!window.confirm(`Khôi phục bản sao lúc ${backupTime(b.at)} (${b.reason})? Các dòng trong bản sao được ghi lên Google Sheets (thêm hoặc sửa); dòng chỉ có trên Sheet được giữ nguyên. Dữ liệu hiện tại cũng được lưu thành một bản sao.`))return;
+ backup('Trước khi khôi phục bản sao');state=normalizeState(b.state);view.scheduleDate='all';update(true,{allowDelete:false});closeModal();toast('Đã khôi phục bản sao trên máy.');
+}
+/* Chỉ thêm các dòng có trong bản sao mà web/Sheet chưa có; không sửa, không xóa dòng nào. */
+function addMissingFromBackup(index,at){
+ const b=findBackup(index,at);if(!b)return;
+ let rows;try{rows=SheetSchema.rowsFor(normalizeState(b.state))}catch{toast('Bản sao này không đọc được.',true);return}
+ const missing=SheetSchema.diffRows(SheetSchema.rowsFor(state),rows,{addOnly:true});
+ if(!missing.length){toast('Dữ liệu hiện tại đã có đủ các dòng trong bản sao này.');return}
+ if(!window.confirm(`Thêm ${missing.length} dòng chỉ có trong bản sao lúc ${backupTime(b.at)} lên Google Sheets? Không dòng nào trên Sheet bị sửa hay xóa.`))return;
+ state=normalizeState(SheetSchema.stateFromRows(SheetSchema.applyOps(SheetSchema.rowsFor(state),missing).rows,state));update();closeModal();toast(`Đã thêm ${missing.length} dòng từ bản sao.`);
 }
 function openSettings(){
  showModal('Cài đặt & dữ liệu','Mỗi thay đổi được lưu trên máy và tự ghi lên Google Sheets khi Apps Script đã triển khai.',
- inp('groom','Tên chú rể',state.meta.groom,'text')+inp('bride','Tên cô dâu',state.meta.bride,'text')+inp('weddingDate','Ngày cưới (để trống nếu chưa chọn)',state.meta.weddingDate,'date')+inp('tableSize','Số người mỗi mâm',state.meta.tableSize,'number',{min:1,step:1})+inp('budgetTarget','Ngân sách mục tiêu (VND)',state.meta.budgetTarget,'number',{min:0,step:100000,placeholder:'VD: 300000000'})+inp('venue','Địa điểm chính',state.meta.venue,'text',{wide:true})+`<div class="wide"><div class="notice">${ico('info')}${syncRole==='follower'?`${FOLLOWER}. Thay đổi ở tab này được lưu trên máy và tab kia gửi lên Sheet.`:sheetStore.connected?'Đã tải Google Sheets. Mọi thay đổi trên web tự đồng bộ. Nếu Sheet được sửa ở nơi khác, website tự gộp theo từng dòng; cùng một ô thì giữ bản trên máy này.':'Chưa tải được Google Sheets. Dữ liệu hiện chỉ lưu trên trình duyệt; kiểm tra URL Apps Script trong sheet-config.js và thử lại.'}</div><div class="stack" style="margin-top:12px">${btn(ico('undo')+' Thử đồng bộ lại','retry-sheet','btn small')}${btn(ico('arrowDown')+' Tải từ Sheets','reload-sheet','btn small')}${btn(ico('arrowUp')+' Ghi dữ liệu máy lên Sheets','upload-sheet','btn small')}${btn(ico('arrowUp')+' Khôi phục JSON','import-json','btn small')}${btn(ico('trash')+' Xóa tất cả dữ liệu','reset-data','btn small danger')}</div></div>${backupSection()}`,
+ inp('groom','Tên chú rể',state.meta.groom,'text')+inp('bride','Tên cô dâu',state.meta.bride,'text')+inp('weddingDate','Ngày cưới (để trống nếu chưa chọn)',state.meta.weddingDate,'date')+inp('tableSize','Số người mỗi mâm',state.meta.tableSize,'number',{min:1,step:1})+inp('budgetTarget','Ngân sách mục tiêu (VND)',state.meta.budgetTarget,'number',{min:0,step:100000,placeholder:'VD: 300000000'})+inp('venue','Địa điểm chính',state.meta.venue,'text',{wide:true})+`<div class="wide"><div class="notice">${ico('info')}${syncRole==='follower'?`${FOLLOWER}. Thay đổi ở tab này được lưu trên máy và tab kia gửi lên Sheet.`:sheetStore.connected?'Đã tải Google Sheets. Mỗi thay đổi trên web được gửi lên Sheet theo từng dòng (theo ID): chỉ dòng bạn thêm, sửa hoặc xóa bị thay đổi, dữ liệu trên máy không bao giờ ghi đè cả tab.':'Chưa tải được Google Sheets. Dữ liệu hiện chỉ lưu trên trình duyệt; kiểm tra URL Apps Script trong sheet-config.js và thử lại.'}</div><div class="stack" style="margin-top:12px">${btn(ico('undo')+' Thử đồng bộ lại','retry-sheet','btn small')}${btn(ico('arrowDown')+' Tải từ Sheets','reload-sheet','btn small')}${btn(ico('arrowUp')+' Khôi phục JSON','import-json','btn small')}${btn(ico('trash')+` Bỏ thay đổi chưa gửi${syncRole==='leader'&&sheetStore.pendingCount()?` (${sheetStore.pendingCount()})`:''}`,'discard-pending','btn small danger')}</div></div>${backupSection()}`,
  'settings','','', 'Lưu cài đặt');
 }
 function openBudgetTarget(){
@@ -465,7 +488,7 @@ async function submitForm(ev){
    const target=nonneg(data.budgetTarget);state.meta={...state.meta,tableSize:Math.max(1,Math.floor(nonneg(data.tableSize)||10)),venue:data.venue,budgetTarget:target?String(Math.round(target)):''};
   }else if(kind==='import-json'){
    const file=data.upload;if(!file)throw Error('Chưa chọn tệp JSON.');const obj=JSON.parse(await file.text());
-   if(!window.confirm('Khôi phục sẽ thay thế toàn bộ dữ liệu hiện có. Bạn chắc chắn muốn tiếp tục?'))return;
+   if(!window.confirm('Khôi phục sẽ thay dữ liệu trên web bằng tệp JSON và ghi các dòng trong tệp lên Google Sheets (thêm hoặc sửa); dòng chỉ có trên Sheet được giữ nguyên. Tiếp tục?'))return;
    backup('Trước khi khôi phục JSON');state=normalizeState(obj);toast('Đã khôi phục dữ liệu JSON.');
   }else if(kind==='import-excel'){
    const file=data.upload;if(!file)throw Error('Chưa chọn file.');let rows;
@@ -473,7 +496,7 @@ async function submitForm(ev){
    else rows=readCSV(await file.text());
    const count=importGuestRows(rows,data.groupId);toast(`Đã nhập ${count} khách từ ${file.name}.`);
   }
-  closeModal();update();
+  closeModal();update(true,{allowDelete:kind!=='import-json'});
  }catch(ex){toast(ex.message||'Không thể xử lý biểu mẫu.',true);console.error(ex)}
 }
 /* ---------------- Ghi/đọc dữ liệu và Excel ---------------- */
@@ -554,20 +577,13 @@ async function loadSheet(){
  if(!sheetStore.configured()){setSyncStatus('Chỉ lưu trên máy · Chưa triển khai Apps Script',true);return}
  const app=$('#app');app.inert=true;
  try{
-  const remote=await sheetStore.connect(state),differs=rowsDiffer(remote);
-  if(localStorage.getItem(MIGRATION_KEY)&&sheetStore.dirty.size){
-   if(rowsDiffer(remote,sheetStore.dirty))backup('Trước khi tải từ Sheets');
-   state=normalizeState(SheetSchema.mergeLocal(remote,state,[...sheetStore.dirty]));view.scheduleDate='all';update(false);
-   await sheetStore.flush();return;
-  }
-  if(!localStorage.getItem(MIGRATION_KEY)&&hadLocalData&&differs&&window.confirm('Trình duyệt có dữ liệu cũ khác Google Sheets. Ghi dữ liệu trên máy lên Sheet? Chọn Hủy để lấy dữ liệu từ Sheet.')){
-   await sheetStore.overwrite(state);localStorage.setItem(MIGRATION_KEY,'1');render();toast('Đã chuyển dữ liệu máy lên Google Sheets.');return;
-  }
-  if(differs)backup('Trước khi tải từ Sheets');
-  // revisions và baseline phải đi cặp: cả hai lấy từ bản Sheet vừa tải.
-  sheetStore.pending.clear();sheetStore.dirty.clear();sheetStore.revisions={...sheetStore.latestRevisions};sheetStore.baseline=remoteBaseline(remote);sheetStore.saveQueue();
-  state=normalizeState(remote);view.scheduleDate='all';update(false);
-  localChangedSinceBoot=false;localStorage.setItem(MIGRATION_KEY,'1');toast('Đã tải dữ liệu từ Google Sheets.');
+  // Sheet là nguồn chuẩn: dữ liệu web = Sheet + thay đổi chờ gửi. Dữ liệu cũ trên máy khác Sheet được lưu thành bản sao.
+  const remote=await sheetStore.connect();
+  if((hadLocalData||localChangedSinceBoot)&&rowsDiffer(remote))backup('Trước khi tải từ Sheets');
+  state=normalizeState(remote);view.scheduleDate='all';update(false);localChangedSinceBoot=false;
+  const notice=sheetStore.migrationNotice;sheetStore.migrationNotice=null;
+  toast(notice||'Đã tải dữ liệu từ Google Sheets.',!!notice);
+  await sheetStore.flush();
  }catch(ex){setSyncStatus(ex.message||'Không thể tải Google Sheets.',true);toast(ex.message||'Không thể tải Google Sheets.',true)}
  finally{$('#app').inert=false;if(restoreScroll!=null&&Math.abs((window.scrollY||0)-scrolledTo)<2)applyScroll();restoreScroll=null}
 }
@@ -576,22 +592,23 @@ async function reloadSheet(){
  try{
   if(!sheetStore.connected){await startSheet();return}
   if(sheetStore.busy){toast('Đang đồng bộ. Vui lòng thử lại sau.',true);return}
-  const unsent=SheetSchema.names.filter(name=>sheetStore.dirty.has(name)||sheetStore.pending.has(name));
-  if(!window.confirm(`Tải dữ liệu mới nhất từ Google Sheets và thay thế dữ liệu trên web?${unsent.length?` Có ${unsent.length} tab chưa đồng bộ (${unsent.join(', ')}) sẽ bị thay bằng dữ liệu trên Sheet.`:''} Dữ liệu trên máy được lưu thành bản sao trong Cài đặt.`))return;
-  const result=await sheetStore.snapshot(state),remote=result.state;
-  if(sheetStore.busy){toast('Đang đồng bộ. Vui lòng thử lại sau.',true);return}
+  const n=sheetStore.pendingCount();
+  if(!window.confirm(`Tải dữ liệu mới nhất từ Google Sheets?${n?` ${n} thay đổi chưa gửi vẫn được giữ và gửi tiếp.`:''} Dữ liệu trên máy được lưu thành bản sao trong Cài đặt.`))return;
+  const remote=await sheetStore.connect();
   if(rowsDiffer(remote))backup('Trước khi tải từ Sheets');
-  sheetStore.revisions=result.revisions;sheetStore.baseline=remoteBaseline(remote);sheetStore.pending.clear();sheetStore.dirty.clear();sheetStore.saveQueue();
-  state=normalizeState(remote);view.scheduleDate='all';update(false);localChangedSinceBoot=false;setSyncStatus('✓ Đã tải Google Sheets');closeModal();toast('Đã tải dữ liệu mới nhất.');
+  state=normalizeState(remote);view.scheduleDate='all';update(false);closeModal();toast('Đã tải dữ liệu mới nhất.');
+  sheetStore.flush();
  }catch(ex){setSyncStatus(ex.message||'Không thể tải dữ liệu.',true);toast(ex.message||'Không thể tải dữ liệu.',true)}
 }
-async function uploadSheet(){
+function discardPending(){
  if(syncRole!=='leader'){followerToast();return}
- try{
-  if(!sheetStore.connected){toast('Chưa tải được Google Sheets. Hãy kiểm tra Apps Script và thử lại.',true);return}
-  if(!window.confirm('Ghi toàn bộ dữ liệu trên máy lên Google Sheets? Thao tác này sẽ thay thế dữ liệu hiện có trong tất cả tab.'))return;
-  await sheetStore.overwrite(state);toast('Đã ghi dữ liệu máy lên Google Sheets.');closeModal();
- }catch(ex){setSyncStatus(ex.message||'Không thể ghi dữ liệu.',true);toast(ex.message||'Không thể ghi dữ liệu.',true)}
+ const n=sheetStore.pendingCount();
+ if(!n){toast('Không có thay đổi nào chờ gửi.');return}
+ if(sheetStore.busy){toast('Đang đồng bộ. Vui lòng thử lại sau.',true);return}
+ if(!window.confirm(`Bỏ ${n} thay đổi chưa gửi lên Google Sheets? Dữ liệu trên web trở về bản trên Sheet; dữ liệu hiện tại được lưu thành bản sao trong Cài đặt.`))return;
+ backup('Trước khi bỏ thay đổi chưa gửi');sheetStore.discardPending();
+ if(sheetStore.connected){state=normalizeState(sheetStore.view());update(false)}
+ closeModal();toast('Đã bỏ các thay đổi chưa gửi.');
 }
 function handleAction(act,el){
  const targetId=el.dataset.id,groupId=el.dataset.group;
@@ -601,7 +618,8 @@ function handleAction(act,el){
   case 'retry-sheet':if(syncRole!=='leader')followerToast();else if(sheetStore.connected)sheetStore.retryNow();else startSheet();break;
   case 'restore-backup':restoreBackup(targetId,el.dataset.at);break;
   case 'reload-sheet':reloadSheet();break;
-  case 'upload-sheet':uploadSheet();break;
+  case 'add-missing-backup':addMissingFromBackup(targetId,el.dataset.at);break;
+  case 'discard-pending':discardPending();break;
   case 'settings':openSettings();break;
   case 'budget-target':openBudgetTarget();break;
   case 'close-modal':closeModal();break;
@@ -642,7 +660,6 @@ function handleAction(act,el){
   case 'export-todo-csv':exportXLSX(todoRows(),`cong-viec-${stamp()}.xlsx`);break;
   case 'export-budget-csv':exportXLSX(budgetRows(),`ngan-sach-${stamp()}.xlsx`);break;
   case 'export-tables-csv':exportCSV(tableRows(),`so-do-ban-${stamp()}.csv`);break;
-  case 'reset-data':if(window.confirm('Đặt lại toàn bộ lịch trình, công việc, ngân sách và khách mời? Thay đổi sẽ tự ghi lên Google Sheets khi dịch vụ hoạt động.')){backup('Trước khi xóa tất cả dữ liệu');state=defaultState();view.tab='schedule';closeModal();update();toast('Đã đặt lại dữ liệu.')}break;
  }
 }
 function restoreFocus(el,filterName,pos){const next=$(`[data-filter="${filterName}"]`);if(!next)return;next.focus();if(next.setSelectionRange&&typeof pos==='number'){next.setSelectionRange(pos,pos)}}
@@ -674,24 +691,23 @@ document.addEventListener('dragstart',ev=>{const h=ev.target.closest('.drag-hand
 document.addEventListener('dragover',ev=>{if(dragging&&ev.target.closest('.guest-group'))ev.preventDefault()});
 document.addEventListener('drop',ev=>{const target=ev.target.closest('.guest-group')?.dataset.group;if(!target||!dragging||target===dragging)return;ev.preventDefault();const old=state.guestGroups.findIndex(g=>g.id===dragging),to=state.guestGroups.findIndex(g=>g.id===target);if(old<0||to<0)return;state.guestGroups.splice(to,0,...state.guestGroups.splice(old,1));dragging=null;update()});
 document.addEventListener('dragend',()=>dragging=null);
-/* Nhiều tab: nhận dữ liệu tab khác ghi vào localStorage (không ghi lại để tránh vòng lặp); tab ghi xếp hàng gửi Sheets. */
+/* Nhiều tab: nhận dữ liệu tab khác ghi vào localStorage (không ghi lại, không sinh lệnh: lệnh đã nằm trong hàng đợi chung). */
 window.addEventListener('storage',ev=>{
  if(ev.key===STATUS_KEY){if(syncRole==='follower')showFollowerStatus();return}
+ if(ev.key===SheetStore.OPS_KEY){if(syncRole==='leader')sheetStore.kick();return}
  if(ev.key!==KEY||ev.newValue==null)return;
  let next;try{next=normalizeState(JSON.parse(ev.newValue))}catch{return}
- state=next;const changed=changedTabs();render();
- if(syncRole==='leader'&&changed.length)sheetStore.queue(changed);
+ state=next;previousRows=SheetSchema.rowsFor(state);render();
 });
-window.addEventListener('beforeunload',ev=>{if(syncRole==='leader'&&sheetStore.configured()&&sheetStore.dirty.size){ev.preventDefault();ev.returnValue=''}});
+window.addEventListener('beforeunload',ev=>{if(syncRole==='leader'&&sheetStore.configured()&&sheetStore.pendingCount()){ev.preventDefault();ev.returnValue=''}});
 window.addEventListener('pagehide',()=>{if(syncRole==='leader')sheetStore.flushOnExit()});
 /* Có mạng lại hoặc quay lại trang: đã tải Sheet thì gửi ngay hàng đợi; lần tải đầu thất bại thì tải lại. */
 const resumeSync=()=>{if(syncRole!=='leader')return;if(sheetStore.connected)sheetStore.retryNow();else if(sheetStore.configured())startSheet()};
 window.addEventListener('online',resumeSync);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')resumeSync()});
 const becomeLeader=()=>{
- // Đọc lại hàng đợi tab ghi trước đã lưu (gồm cả thay đổi của tab phụ chưa gửi); chỉ thêm tab sửa lúc chưa biết vai trò.
+ // Hàng đợi lệnh nằm trong localStorage, dùng chung: tab mới nhận việc đồng bộ gửi tiếp cả lệnh của tab trước và tab phụ.
  const wasFollower=syncRole==='follower';syncRole='leader';sheetStore=makeStore();
- if(waitingTabs.size){sheetStore.queue([...waitingTabs]);waitingTabs.clear()}
  if(wasFollower){localStatus();render()}
  startSheet();
 };
@@ -701,8 +717,8 @@ const claimSync=()=>{
  const fallback=()=>{if(syncRole!=='leader')becomeLeader()};   // khóa lỗi: đồng bộ như khi chỉ có một tab
  try{navigator.locks.request(SYNC_LOCK,{ifAvailable:true},lock=>{
   if(lock){becomeLeader();return hold()}
-  // Thay đổi lúc chờ đã ghi localStorage: tab ghi nhận qua storage, nên tab phụ không giữ lại.
-  syncRole='follower';waitingTabs.clear();showFollowerStatus();render();
+  // Lệnh tạo lúc chờ đã nằm trong hàng đợi chung: tab đang đồng bộ gửi.
+  syncRole='follower';showFollowerStatus();render();
   navigator.locks.request(SYNC_LOCK,()=>{becomeLeader();return hold()}).catch(fallback);
  }).catch(fallback)}catch{fallback()}
 };

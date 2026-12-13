@@ -59,29 +59,18 @@ function dataRows_(matrix) {
   return matrix.slice(1).map(row => matrix[0][0] === 'STT' ? row.slice(1) : row);
 }
 
-  function revision_(rows) {
-    const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, JSON.stringify(rows));
-    return bytes.map(byte => ('0' + ((byte + 256) % 256).toString(16)).slice(-2)).join('');
-  }
-
   // Đọc bảy tab, không khóa: người gọi tự giữ khóa.
   function read_(book) {
-    const matrices = {}, revisions = {};
-    NAMES.forEach(name => {
-      const matrix = matrix_(book, name);
-      matrices[name] = matrix;
-      revisions[name] = revision_(dataRows_(matrix));
-    });
-    return {matrices, revisions};
+    const matrices = {};
+    NAMES.forEach(name => { matrices[name] = matrix_(book, name); });
+    return matrices;
   }
 
   function snapshot_() {
     const lock = LockService.getScriptLock();
     if (!lock.tryLock(30000)) throw new Error('Sheet đang được cập nhật, vui lòng thử lại.');
     try {
-      const book = SpreadsheetApp.openById(SPREADSHEET_ID);
-      const {matrices, revisions} = read_(book);
-      return {ok:true, matrices, revisions};
+      return {ok:true, matrices:read_(SpreadsheetApp.openById(SPREADSHEET_ID))};
     } finally { lock.releaseLock(); }
   }
 
@@ -91,23 +80,119 @@ function dataRows_(matrix) {
     catch (error) { return output_({ok:false,error:String(error.message || error)}, callback); }
   }
 
-  function validateRows_(name, rows) {
-    if (!Array.isArray(rows) || rows.length > 5000) throw new Error('Quá nhiều dòng ở tab ' + name);
-    const width = COLUMNS[name].length;
-    return rows.map((row, index) => {
-      if (!Array.isArray(row) || row.length !== width) throw new Error('Sai số cột ở tab ' + name + ', dòng ' + (index + 2));
-      return row.map(value => {
-        if (typeof value === 'string') {
-          if (value.length > 10000) throw new Error('Một ô có quá nhiều ký tự.');
-          if (value.startsWith('=')) throw new Error('Nội dung bắt đầu bằng dấu = không được chấp nhận.');
-          return value;
-        }
-        if (typeof value === 'number' && Number.isFinite(value)) return value;
-        if (typeof value === 'boolean') return value;
-        if (value === null) return '';
-        throw new Error('Kiểu dữ liệu không hợp lệ.');
-      });
+  // ---- Ghi theo lệnh: mỗi lệnh chỉ đụng các dòng có đúng ID, không bao giờ xóa hay ghi lại cả tab. ----
+  // {opId, type:'add', tab, id, row} thêm cuối (ID đã có thì ghi đè dòng đó)
+  // {opId, type:'update', tab, id, fields:{tên cột: giá trị}} chỉ ghi các ô nêu tên; không có ID thì trả 'missing'
+  // {opId, type:'delete', tab, id} xóa dòng; xóa sự kiện/nhóm thì xóa luôn checklist/khách của nó
+  const PARENTS = {'Checklist':'Lịch trình','Khách mời':'Nhóm khách'};
+  const CHILDREN = {'Lịch trình':'Checklist','Nhóm khách':'Khách mời'};
+  const MAX_OPS = 500, MAX_DELETES = 50, OP_TTL = 21600;   // opId đã làm được nhớ 6 giờ: gửi lại không làm lần hai
+
+  function cell_(value) {
+    if (typeof value === 'string') {
+      if (value.length > 10000) throw new Error('Một ô có quá nhiều ký tự.');
+      if (value.startsWith('=')) throw new Error('Nội dung bắt đầu bằng dấu = không được chấp nhận.');
+      return value;
+    }
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+    if (typeof value === 'boolean') return value;
+    if (value === null) return '';
+    throw new Error('Kiểu dữ liệu không hợp lệ.');
+  }
+
+  function validateOp_(op) {
+    if (!op || typeof op !== 'object') throw new Error('Lệnh không hợp lệ.');
+    if (typeof op.opId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(op.opId)) throw new Error('Mã lệnh không hợp lệ.');
+    if (!NAMES.includes(op.tab)) throw new Error('Tên tab không hợp lệ.');
+    if (typeof op.id !== 'string' || !op.id.trim() || op.id.length > 200 || op.id.startsWith('=')) throw new Error('ID không hợp lệ ở tab ' + op.tab);
+    const columns = COLUMNS[op.tab], clean = {opId:op.opId, type:op.type, tab:op.tab, id:op.id};
+    if (op.type === 'add') {
+      if (!Array.isArray(op.row) || op.row.length !== columns.length) throw new Error('Sai số cột ở tab ' + op.tab);
+      clean.row = op.row.map(cell_);
+      if (String(clean.row[0]) !== op.id) throw new Error('ID không khớp ở tab ' + op.tab);
+      return clean;
+    }
+    if (op.type === 'update') {
+      const keys = op.fields && typeof op.fields === 'object' && !Array.isArray(op.fields) ? Object.keys(op.fields) : [];
+      if (!keys.length || keys.some(key => columns.indexOf(key) < 1)) throw new Error('Tên cột không hợp lệ ở tab ' + op.tab);
+      clean.fields = Object.fromEntries(keys.map(key => [key, cell_(op.fields[key])]));
+      return clean;
+    }
+    if (op.type === 'delete') return clean;
+    throw new Error('Loại lệnh không hợp lệ.');
+  }
+
+  // Mỗi tab đọc một lần; rows[i] là dòng i + 2 trên Sheet, được cập nhật theo từng lệnh.
+  function tab_(book, tabs, name) {
+    if (!tabs[name]) {
+      const matrix = matrix_(book, name), serial = matrix[0][0] === 'STT';
+      tabs[name] = {name, sheet:sheet_(book, name), serial, first:serial ? 2 : 1, rows:dataRows_(matrix)};
+    }
+    return tabs[name];
+  }
+
+  function indexes_(t, id, column) {
+    const found = [];
+    t.rows.forEach((row, index) => { if (String(row[column || 0]) === id) found.push(index); });
+    return found;
+  }
+
+  // Cột chữ ghi dạng văn bản, để Sheets không đổi "0901234567" thành 901234567 hay tự đổi chuỗi ngày.
+  function textFormat_(t, sheetRow, columns) {
+    const ranges = columns.filter(column => column !== BOOLEAN_COLS[t.name] && !(NUMBER_COLS[t.name] || []).includes(column))
+      .map(column => { const letter = String.fromCharCode(64 + t.first + column - 1); return letter + sheetRow + ':' + letter + sheetRow; });   // cột ≤ 26
+    if (ranges.length) t.sheet.getRangeList(ranges).setNumberFormat('@');
+  }
+
+  function append_(t, row) {
+    let index = t.rows.length;
+    while (index > 0 && !String(t.rows[index - 1][0]).trim()) index--;   // dòng trống cuối tab (chỉ còn hộp kiểm) được dùng lại
+    const sheetRow = index + 2, max = t.sheet.getMaxRows();
+    if (sheetRow > max) {
+      t.sheet.insertRowsAfter(max, sheetRow - max);
+      if (t.serial) t.sheet.getRange(max + 1, 1, sheetRow - max, 1).setFormulas(Array.from({length:sheetRow - max}, (_, i) =>
+        ['=IFERROR(COUNTA($B$2:B' + (max + 1 + i) + ')/(B' + (max + 1 + i) + '<>""))']));
+    }
+    if (BOOLEAN_COLS[t.name]) t.sheet.getRange(sheetRow, t.first + BOOLEAN_COLS[t.name] - 1).insertCheckboxes();
+    textFormat_(t, sheetRow, row.map((_, i) => i + 1));
+    t.sheet.getRange(sheetRow, t.first, 1, row.length).setValues([row]);
+    t.rows[index] = row.slice();
+  }
+
+  function deleteRows_(t, list) {
+    list.slice().sort((a, b) => b - a).forEach(index => {
+      if (t.sheet.getMaxRows() <= 2) t.sheet.insertRowsAfter(t.sheet.getMaxRows(), 1);   // Sheets không cho xóa dòng dữ liệu cuối cùng
+      t.sheet.deleteRow(index + 2);
+      t.rows.splice(index, 1);
     });
+  }
+
+  function apply_(book, tabs, op) {
+    const t = tab_(book, tabs, op.tab), found = indexes_(t, op.id), parent = PARENTS[op.tab];
+    if (op.type === 'add') {
+      if (parent && !indexes_(tab_(book, tabs, parent), String(op.row[1])).length) return 'missing-parent';
+      if (!found.length) { append_(t, op.row); return 'ok'; }
+      textFormat_(t, found[0] + 2, op.row.map((_, i) => i + 1));
+      t.sheet.getRange(found[0] + 2, t.first, 1, op.row.length).setValues([op.row]);
+      t.rows[found[0]] = op.row.slice();
+      return 'ok';
+    }
+    if (op.type === 'update') {
+      if (!found.length) return 'missing';
+      const parentColumn = COLUMNS[op.tab][1];
+      if (parent && parentColumn in op.fields && !indexes_(tab_(book, tabs, parent), String(op.fields[parentColumn])).length) return 'missing-parent';
+      found.forEach(index => Object.keys(op.fields).forEach(key => {
+        const column = COLUMNS[op.tab].indexOf(key) + 1;
+        textFormat_(t, index + 2, [column]);
+        t.sheet.getRange(index + 2, t.first + column - 1, 1, 1).setValues([[op.fields[key]]]);
+        t.rows[index][column - 1] = op.fields[key];
+      }));
+      return 'ok';
+    }
+    const child = CHILDREN[op.tab];
+    if (child) { const c = tab_(book, tabs, child); deleteRows_(c, indexes_(c, op.id, 1)); }
+    deleteRows_(t, found);
+    return 'ok';
   }
 
   function doPost(e) {
@@ -115,63 +200,22 @@ function dataRows_(matrix) {
     try {
       const body = String((e && e.postData && e.postData.contents) || '');
       if (body.length > 600000) throw new Error('Yêu cầu quá lớn.');
-      const request = JSON.parse(body);
-      const changes = request.changes || {};
-      const names = Object.keys(changes);
-      if (!names.length || names.some(name => !NAMES.includes(name))) throw new Error('Tên tab không hợp lệ.');
-      const rowsByName = Object.fromEntries(names.map(name => [name, validateRows_(name, changes[name])]));
+      const request = JSON.parse(body) || {};
+      // Trang cũ còn trong bộ nhớ trình duyệt gửi cả tab: không nhận, để không ghi đè cả tab.
+      if (request.changes) throw new Error('Trang web đang là bản cũ. Hãy tải lại trang rồi thử lại.');
+      if (!Array.isArray(request.ops) || !request.ops.length) throw new Error('Không có lệnh nào để ghi.');
+      if (request.ops.length > MAX_OPS) throw new Error('Quá nhiều lệnh trong một lần gửi.');
+      const ops = request.ops.map(validateOp_);   // kiểm tra hết trước khi ghi
+      if (ops.filter(op => op.type === 'delete').length > MAX_DELETES) throw new Error('Quá nhiều lệnh xóa trong một lần gửi.');
+      if (new Set(ops.map(op => op.opId)).size !== ops.length) throw new Error('Trùng mã lệnh.');
       if (!lock.tryLock(30000)) throw new Error('Sheet đang được cập nhật, vui lòng thử lại.');
-      const book = SpreadsheetApp.openById(SPREADSHEET_ID);
-      const currentByName = {};
-      const conflict = [];
-      names.forEach(name => {
-        const current = matrix_(book, name);
-        currentByName[name] = current;
-        if (revision_(dataRows_(current)) !== (request.expected || {})[name]) conflict.push(name);
-      });
-      if (conflict.length) {
-        const latest = read_(book);
-        return output_({ok:false, conflict, error:'Tab ' + conflict[0] + ' đã thay đổi.', matrices:latest.matrices, revisions:latest.revisions});
-      }
-      names.forEach(name => {
-        const sheet = sheet_(book, name);
-        const rows = rowsByName[name], width = COLUMNS[name].length;
-        const serial = currentByName[name][0][0] === 'STT';
-        const firstDataColumn = serial ? 2 : 1;
-        const previousMax = sheet.getMaxRows();
-        if (rows.length + 1 > previousMax) {
-          sheet.insertRowsAfter(previousMax, rows.length + 1 - previousMax);
-          if (serial) {
-            const formulas = Array.from({length:rows.length + 1 - previousMax}, (_, index) => {
-              const row = previousMax + 1 + index;
-              return [`=IFERROR(COUNTA($B$2:B${row})/(B${row}<>""))`];
-            });
-            sheet.getRange(previousMax + 1, 1, formulas.length, 1).setFormulas(formulas);
-          }
-        }
-        const oldRows = currentByName[name].length - 1;
-        if (oldRows) sheet.getRange(2, firstDataColumn, oldRows, width).clearContent();
-        if (BOOLEAN_COLS[name] && rows.length > oldRows) {
-          sheet.getRange(oldRows + 2, BOOLEAN_COLS[name] + (serial ? 1 : 0), rows.length - oldRows, 1).insertCheckboxes();
-        }
-        if (rows.length) {
-          const textRanges = [];
-          for (let column = 1; column <= width; column++) {
-            if (column === BOOLEAN_COLS[name] || (NUMBER_COLS[name] || []).includes(column)) continue;
-            const letter = String.fromCharCode(64 + firstDataColumn + column - 1);   // cột ≤ 26
-            textRanges.push(letter + '2:' + letter + (rows.length + 1));
-          }
-          if (textRanges.length) sheet.getRangeList(textRanges).setNumberFormat('@');
-          sheet.getRange(2, firstDataColumn, rows.length, width).setValues(rows);
-        }
-      });
+      const cache = CacheService.getScriptCache();
+      const done = cache.getAll(ops.map(op => 'op:' + op.opId)) || {};
+      const book = SpreadsheetApp.openById(SPREADSHEET_ID), tabs = {};
+      const results = ops.map(op => ({opId:op.opId, status:done['op:' + op.opId] ? 'duplicate' : apply_(book, tabs, op)}));
       SpreadsheetApp.flush();
-      const matrices = {}, revisions = {};
-      names.forEach(name => {
-        matrices[name] = matrix_(book, name);
-        revisions[name] = revision_(dataRows_(matrices[name]));
-      });
-      return output_({ok:true, revisions, matrices});
+      cache.putAll(Object.fromEntries(ops.map(op => ['op:' + op.opId, '1'])), OP_TTL);
+      return output_({ok:true, results, matrices:read_(book)});
     } catch (error) {
       console.error(error);
       return output_({ok:false,error:String(error.message || error)});
