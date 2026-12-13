@@ -196,6 +196,8 @@ a { color: var(--blue-ink); }
 /* ---------- 5. Thẻ, chỉ số, bảng ---------- */
 .panel { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow); }
 .panel + .panel { margin-top: 16px; }
+/* Khung Xếp bàn: clip vẫn cắt theo góc bo nhưng không tạo khung cuộn, để thanh Đang chọn và cột Chưa xếp dính được khi cuộn trang. */
+.panel.seat-panel { overflow: clip; }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 20px 22px 14px; }
 .panel-head h2 { margin: 0; font-size: 19px; }
 .panel-head p { margin: 4px 0 0; font-size: 13px; color: var(--sub); }
@@ -321,13 +323,15 @@ a { color: var(--blue-ink); }
 .upload-drop input { width: 100%; max-width: 310px; margin-top: 10px; }
 
 /* Xếp bàn: chọn khách (chạm / Enter) rồi chọn bàn; kéo thả chỉ là cách phụ */
-.seat-body { display: grid; gap: 14px; }
+.seat-body { --seat-loose-w: 300px; display: grid; gap: 14px; }
 .seat-summary { margin: 0; font-size: 13px; color: var(--sub); }
 .seat-summary b { color: var(--text); }
 .seat-picking { position: sticky; top: 8px; z-index: 5; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 10px 14px; border: 2px solid var(--blue-500); border-radius: 14px; background: var(--blue-100); color: var(--blue-btn-ink); font-size: 14px; box-shadow: var(--shadow); }
+/* Máy tính: thanh chỉ nằm trên cột thẻ bàn; cột Chưa xếp cũng dính ở trên nên hai khối không che nhau. */
+.seat-picking { margin-left: calc(var(--seat-loose-w) + 16px); }
 .seat-picking > span { display: flex; align-items: flex-start; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
 .seat-picking svg { width: 18px; height: 18px; flex: none; margin-top: 2px; }
-.seat-layout { display: grid; grid-template-columns: minmax(240px, 300px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.seat-layout { display: grid; grid-template-columns: minmax(240px, var(--seat-loose-w)) minmax(0, 1fr); gap: 16px; align-items: start; }
 .seat-layout > * { min-width: 0; }
 .seat-main { display: grid; gap: 16px; }
 .seat-loose { position: sticky; top: 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-soft); }
@@ -479,6 +483,7 @@ a { color: var(--blue-ink); }
   .guest-row .guest-acts { grid-column: 1 / -1; justify-content: flex-start; }
   .seat-layout { grid-template-columns: minmax(0, 1fr); }
   .seat-loose { position: static; }
+  .seat-picking { margin-left: 0; }
 }
 @media (max-width: 600px) {
   .backup-list li { flex-direction: column; align-items: stretch; }

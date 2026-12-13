@@ -553,5 +553,18 @@ assert.deepEqual(ops(app).map(o=>o.id),['t1']);
      let a=boot(s);a.click('tab',{key:'guests'});assert.match(a.html(),/Bàn 1 có 5 người chắc chắn, vượt sức chứa 4\./);
      s.tables=[tb('t1','1',{capacity:12})];a=boot(s);a.click('tab',{key:'guests'});assert.doesNotMatch(a.html(),/Bàn 1 có \d+ người chắc chắn/);assert.match(a.html(),/Không có khách trùng và không có bàn vượt sức chứa/)}
   }
+  // Thanh "Đang chọn" và cột Chưa xếp cùng dính ở trên: trên máy tính thanh chỉ nằm trên cột thẻ bàn (lệch đúng bằng
+  // cột Chưa xếp + khoảng cách) nên không che tiêu đề Chưa xếp; màn hẹp (một cột, Chưa xếp không dính) thanh rộng hết.
+  {
+    const css=fs.readFileSync(path.join(root,'styles.css'),'utf8'),wide=css.slice(0,css.indexOf('@media')),narrow=css.slice(css.indexOf('@media (max-width: 820px)'));
+    assert.match(wide,/\.seat-body \{[^}]*--seat-loose-w: 300px/);
+    assert.match(wide,/\.seat-layout \{[^}]*grid-template-columns: minmax\(240px, var\(--seat-loose-w\)\) minmax\(0, 1fr\); gap: 16px/);
+    assert.match(wide,/\.seat-picking \{[^}]*margin-left: calc\(var\(--seat-loose-w\) \+ 16px\)/);
+    assert.match(narrow.slice(0,narrow.indexOf('}\n@media')),/\.seat-picking \{ margin-left: 0; \}/);
+    // .panel có overflow: hidden nên thành khung cuộn của phần tử dính: thanh và cột không dính được. Khung Xếp bàn dùng clip.
+    assert.match(wide,/\.panel\.seat-panel \{ overflow: clip; \}/);
+    const s=base();s.guestGroups=[{id:'g1',name:'Nhà trai',guests:[]}];const a=boot(s);a.click('tab',{key:'guests'});
+    assert.doesNotMatch(a.html(),/seat-panel/);a.click('guest-mode',{mode:'tables'});assert.match(a.html(),/<div class="panel seat-panel">/);
+  }
   console.log('PASS: dựng giao diện ngày cưới trống, ngân sách, khách mời, nút hoàn thành To-do, nhớ tab khi tải lại, nhiều tab, bản sao trên máy, cảnh báo rời trang, đồng bộ theo lệnh ID');
 })().catch(err=>{console.error(err);process.exit(1)});
