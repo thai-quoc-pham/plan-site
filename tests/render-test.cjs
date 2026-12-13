@@ -63,7 +63,7 @@ app.change('budgetStatus','all');app.change('budgetSort','default');
 const gp=(id,name,rsvp,plus=0,x={})=>({id,name,rsvp,plus,phone:'',table:'',invited:false,checkedCount:0,note:'',...x});
 const gst=base();gst.guestGroups=[{id:'g1',name:'Nhà trai',guests:[gp('1','Nguyễn Văn A','yes',1,{table:'1',invited:true,phone:'0901 234 567'}),gp('2','Trần B','pending',0,{invited:true}),gp('3','Lê C','no')]},{id:'g2',name:'Nhà gái',guests:[gp('4','nguyen van a','yes',4,{table:'1'}),gp('5','Võ D','pending')]}];
 app=boot(gst);app.click('tab',{key:'guests'});h=app.html();
-assert.match(h,/Cơ cấu xác nhận/);assert.match(h,/stackbar/);assert.match(h,/Trùng tên/);assert.match(h,/Bàn 1 có 7 người, vượt sức chứa 4/);
+assert.match(h,/Cơ cấu xác nhận/);assert.match(h,/stackbar/);assert.match(h,/Trùng tên/);assert.match(h,/Bàn 1 có 7 người chắc chắn, vượt sức chứa 4/);
 assert.match(h,/href="tel:09012345\d+"/);assert.match(h,/zalo\.me\/0901234567/);
 assert.match(h,/aria-pressed="true"/);assert.match(h,/1 người chưa được xếp bàn|2 người chưa được xếp bàn/);
 app.click('toggle-invited',{id:'5',group:'g2'});assert.match(JSON.stringify(JSON.parse(app.store['wedding-planner-local-v1']).guestGroups[1].guests[1].invited),/true/);
@@ -430,6 +430,87 @@ assert.deepEqual(ops(app).map(o=>o.id),['t1']);
     app.click('move-table',{id:'t2',dir:'-1'});assert.deepEqual(saved(app).tables.map(t=>t.id),['t2','t1','t3'],'đầu danh sách không đi lên nữa');
     // Nút nhãn trong form khách
     app=boot(mk([],[gu('a','1')]),{},{FormData});app.click('edit-guest',{group:'g1',id:'a'});assert.match(app.modal(),/data-action="note-tag" data-tag="chay"/);
+    // Nút nhãn giữ tiêu điểm bàn phím trên chính nút, không nhảy sang ô ghi chú
+    {const ta=app.win.document.querySelector('#editor-form [name="note"]');ta.value='Bạn đại học';let focused=false;ta.focus=()=>{focused=true};
+     app.click('note-tag',{tag:'chay'});assert.equal(ta.value,'Bạn đại học #chay');assert.equal(focused,false,'note-tag không chuyển tiêu điểm sang ô ghi chú')}
+  }
+  // Xếp bàn: màn hình xếp chỗ, chuyển khách nhanh, cảnh báo
+  {
+    const FormData=class{constructor(form){this.form=form}entries(){return Object.entries(this.form.__data)}};
+    const saved=a=>JSON.parse(a.store[KEY]);
+    const guestOf=(a,id)=>saved(a).guestGroups.flatMap(g=>g.guests).find(p=>p.id===id);
+    const tb=(id,code,x={})=>({id,code,capacity:'',side:'chung',location:'',note:'',...x});
+    const seatState=()=>{const s=base({tableSize:10});
+      s.tables=[tb('t1','1',{note:'Gần sân khấu #chay'}),tb('t2','2',{capacity:8,side:'gai'}),tb('t3','3')];
+      s.guestGroups=[
+        {id:'g1',name:'Họ hàng nhà trai',guests:[gp('a','Nguyễn Văn Hùng','yes',2,{table:'1',note:'#chay'}),gp('b','Trần Thị Mai','maybe',1,{table:'01',note:'ăn chay trường #chay'}),gp('c','Lê Văn Tâm','no',0,{table:'1'}),gp('d','Phạm Thu Hà','pending',0)]},
+        {id:'g2',name:'Bạn bè cô dâu',guests:[gp('e','Võ Minh Anh','yes',1),gp('f','Đặng Quốc Bảo','yes',0,{table:'VIP'}),gp('g','Bùi Văn Long','yes',8,{table:'2'})]}];
+      return s};
+    const open=s=>{const a=boot(s,{},{FormData});a.click('tab',{key:'guests'});a.click('guest-mode',{mode:'tables'});return a};
+    const looseOf=h=>h.slice(h.indexOf('data-seat-loose'),h.indexOf('</details>'));
+    const cardOf=(h,key)=>{const i=h.indexOf(`data-seat-table="${key}"`);return i<0?'':h.slice(i,h.indexOf('</article>',i))};
+    app=open(seatState());h=app.html();
+    assert.doesNotMatch(h,/Bản local mở đầy đủ tính năng/);
+    assert.match(looseOf(h),/Chưa xếp/);assert.match(looseOf(h),/Phạm Thu Hà/);assert.match(looseOf(h),/Võ Minh Anh/);
+    assert.doesNotMatch(looseOf(h),/Nguyễn Văn Hùng|Lê Văn Tâm/);
+    assert.match(cardOf(h,'1'),/Bàn 1/);assert.match(cardOf(h,'1'),/3 chắc \+ 2 chưa chắc \/ 10/);assert.match(cardOf(h,'1'),/2 chay/);
+    assert.match(cardOf(h,'1'),/Lê Văn Tâm[^<]*<\/span>[\s\S]*?đã từ chối/);assert.match(cardOf(h,'1'),/class="seat-declined"/);
+    assert.match(cardOf(h,'2'),/9 chắc \+ 0 chưa chắc \/ 8/);assert.match(cardOf(h,'2'),/Vượt sức chứa/,'vượt có chữ, không chỉ màu');
+    assert.match(cardOf(h,'vip'),/data-action="declare-table" data-key="vip"[^>]*>Thêm vào danh sách bàn/);
+    // Khung cảnh báo: đỏ trước vàng, chữ của seatingStats
+    const warnBox=h.slice(h.indexOf('id="seat-warnings"')),red=warnBox.indexOf('<li class="bad"><strong>Cần sửa:</strong> Bàn 2 có 9 người chắc chắn, vượt sức chứa 8.'),yellow=warnBox.indexOf('<strong>Lưu ý:</strong> Bàn 1 trống 1 chỗ do khách từ chối.');
+    assert.ok(red>0&&yellow>0&&red<yellow,'cảnh báo đỏ trước vàng');assert.match(h,/Bàn VIP có khách nhưng chưa khai báo trong danh sách bàn\./);
+    // Bàn rỗng mà khách đã có mã: nút tạo danh sách bàn từ mã đang dùng
+    {const s=seatState();s.tables=[];const a=open(s);assert.match(a.html(),/data-action="tables-from-codes"[^>]*>Tạo danh sách bàn từ 3 mã đang dùng/)}
+    // Chọn khách rồi chọn bàn
+    app.click('seat-pick',{group:'g1',id:'d'});h=app.html();
+    assert.match(h,/data-action="seat-pick" data-group="g1" data-id="d"[^>]*aria-pressed="true"/);
+    for(const [key,label] of [['1','Bàn 1'],['2','Bàn 2'],['3','Bàn 3'],['vip','Bàn VIP']])assert.match(cardOf(h,key),new RegExp(`data-action="seat-place" data-key="${key}"[^>]*aria-label="Xếp Phạm Thu Hà vào ${label}"`));
+    app.click('seat-place',{key:'1'});h=app.html();
+    assert.equal(guestOf(app,'d').table,'1');assert.doesNotMatch(h,/aria-pressed="true"[^>]*>[^<]*<span class="seat-guest-name"/);assert.doesNotMatch(h,/data-action="seat-place"/,'đã bỏ chọn');
+    assert.match(cardOf(h,'1'),/Phạm Thu Hà/);assert.match(app.toast(),/Đã xếp Phạm Thu Hà vào Bàn 1/);
+    // Bàn đầy vẫn xếp được, có cảnh báo
+    app.click('seat-pick',{group:'g2',id:'e'});app.click('seat-place',{key:'2'});
+    assert.equal(guestOf(app,'e').table,'2');assert.match(app.toast(),/error/);assert.match(app.toast(),/vượt sức chứa/);
+    assert.equal(saved(app).guestGroups.flatMap(g=>g.guests).length,7,'không xóa khách');
+    // Bỏ khỏi bàn, bỏ chọn, phím Esc
+    app.click('seat-clear',{group:'g1',id:'a'});assert.equal(guestOf(app,'a').table,'');assert.match(looseOf(app.html()),/Nguyễn Văn Hùng/);
+    app.click('seat-pick',{group:'g1',id:'a'});app.click('seat-cancel');h=app.html();
+    assert.doesNotMatch(h,/data-action="seat-place"/);assert.doesNotMatch(h,/data-id="a"[^>]*aria-pressed="true"/);
+    app.click('seat-pick',{group:'g1',id:'a'});app.click('seat-pick',{group:'g1',id:'a'});assert.doesNotMatch(app.html(),/data-action="seat-place"/,'bấm lại khách đang chọn thì bỏ chọn');
+    app.click('seat-pick',{group:'g1',id:'a'});app.fireDoc('keydown',{key:'Escape',target:{dataset:{}},preventDefault(){}});assert.doesNotMatch(app.html(),/data-action="seat-place"/,'Esc bỏ chọn');
+    // Lọc nhóm và tìm tên chỉ lọc cột Chưa xếp
+    app=open(seatState());
+    app.change('seatGroup','g2');h=app.html();
+    assert.match(looseOf(h),/Võ Minh Anh/);assert.doesNotMatch(looseOf(h),/Phạm Thu Hà/);assert.match(cardOf(h,'1'),/Nguyễn Văn Hùng/);
+    app.change('seatGroup','all');app.change('seatSearch','phạm');h=app.html();
+    assert.match(looseOf(h),/Phạm Thu Hà/);assert.doesNotMatch(looseOf(h),/Võ Minh Anh/);assert.match(cardOf(h,'vip'),/Đặng Quốc Bảo/);
+    // Danh sách khách: cột Bàn là ô chọn
+    app=boot(seatState(),{},{FormData});app.click('tab',{key:'guests'});h=app.html();
+    const selectOf=id=>(h.match(new RegExp(`<select[^>]*data-action="seat-change"[^>]*data-id="${id}"[\\s\\S]*?</select>`))||[''])[0];
+    assert.match(selectOf('d'),/data-group="g1"/);assert.match(selectOf('d'),/aria-label="Bàn của Phạm Thu Hà"/);
+    assert.match(selectOf('d'),/<option value="" selected>Chưa xếp<\/option>/);
+    assert.match(selectOf('d'),/<option value="1" >Bàn 1 · còn 5 chỗ<\/option>/);assert.match(selectOf('d'),/Bàn 3 · còn 10 chỗ/);assert.match(selectOf('d'),/Bàn 2 · vượt 1 chỗ/);
+    assert.doesNotMatch(selectOf('d'),/VIP/,'mã chưa khai báo chỉ hiện ở khách đang ngồi đó');
+    assert.match(selectOf('f'),/<option value="VIP" selected>Bàn VIP · chưa khai báo<\/option>/);
+    assert.match(selectOf('b'),/<option value="01" selected>Bàn 1 · còn 5 chỗ<\/option>/,'giữ cách viết của khách để lưu không đổi gì');
+    app.fireDoc('change',{target:{matches:()=>false,dataset:{action:'seat-change',group:'g1',id:'d'},value:'3'}});
+    assert.equal(guestOf(app,'d').table,'3');
+    // Form khách: ô Bàn là ô chọn cùng danh sách, có nút nhãn
+    app.click('edit-guest',{group:'g1',id:'d'});const m=app.modal();
+    assert.match(m,/<select id="f-table" name="table" class="field">/);assert.match(m,/Bàn 1 · còn 5 chỗ/);assert.match(m,/>Chưa xếp</);assert.match(m,/data-action="note-tag"/);
+    // Xuất CSV: tên bàn theo bàn đã khai báo
+    {let csv='';app.win.Blob=class{constructor(p){csv=p.join('')}};app.win.URL={createObjectURL:()=>'blob:x',revokeObjectURL(){}};app.win.document.createElement=()=>({click(){},remove(){}});
+     app.click('export-tables-csv');assert.match(csv,/Bàn 1,Họ hàng nhà trai,Trần Thị Mai/);assert.match(csv,/Bàn VIP,Bạn bè cô dâu,Đặng Quốc Bảo/);assert.match(csv,/Chưa xếp,Bạn bè cô dâu,Võ Minh Anh/)}
+    // Nhập Excel: '01' khi đã có bàn '1' → lưu '1'
+    {const s=base();s.tables=[tb('t1','1')];s.guestGroups=[{id:'g1',name:'Họ hàng nhà trai',guests:[]}];
+     const a=boot(s,{},{FormData});a.click('import-excel');
+     a.submit('import-excel','',{upload:{name:'khach.csv',text:async()=>'Họ tên,Bàn\nHoàng Lan,01\nNgô Bình,VIP2\n'},groupId:'g1'});await tick();
+     assert.deepEqual(saved(a).guestGroups[0].guests.map(p=>[p.name,p.table]),[['Hoàng Lan','1'],['Ngô Bình','VIP2']])}
+    // Cần kiểm tra: dòng vượt sức chứa từ seatingStats (gộp mã theo tableKey, sức chứa riêng)
+    {const s=base({tableSize:4});s.guestGroups=[{id:'g1',name:'Họ hàng nhà trai',guests:[gp('a','Nguyễn Văn Hùng','yes',1,{table:'1'}),gp('b','Trần Thị Mai','yes',2,{table:'01'})]}];
+     let a=boot(s);a.click('tab',{key:'guests'});assert.match(a.html(),/Bàn 1 có 5 người chắc chắn, vượt sức chứa 4\./);
+     s.tables=[tb('t1','1',{capacity:12})];a=boot(s);a.click('tab',{key:'guests'});assert.doesNotMatch(a.html(),/Bàn 1 có \d+ người chắc chắn/);assert.match(a.html(),/Không có khách trùng và không có bàn vượt sức chứa/)}
   }
   console.log('PASS: dựng giao diện ngày cưới trống, ngân sách, khách mời, nút hoàn thành To-do, nhớ tab khi tải lại, nhiều tab, bản sao trên máy, cảnh báo rời trang, đồng bộ theo lệnh ID');
 })().catch(err=>{console.error(err);process.exit(1)});

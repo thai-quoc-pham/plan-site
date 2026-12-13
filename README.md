@@ -21,13 +21,14 @@ Màu của thẻ số liệu, thẻ thống kê và nhãn trạng thái đi theo
 | `index.html`, `styles.css` | Trang và giao diện |
 | `app.js` | Giao diện, trạng thái, xử lý thao tác |
 | `stats.js` | Thống kê ngân sách và khách mời (thuần, có test) |
+| `seating.js` | Xếp bàn: mã bàn, nhãn, đếm chỗ và cảnh báo (thuần, có test) |
 | `charts.js` | Biểu đồ SVG/HTML, không thư viện (thuần, có test) |
 | `xlsx.js` | Xuất/nhập Excel XLSX và CSV (có test) |
 | `sheet-schema.js`, `sheet-sync.js`, `sheet-config.js` | Sơ đồ dữ liệu và đồng bộ Google Sheets |
 | `backups.js` | Bản sao dữ liệu trên máy trước khi thay thế (có test) |
 | `apps-script/Code.gs` | Mã dán vào Apps Script |
 | `tests/` | Kiểm thử Node.js, chạy bằng `npm test` (không cần cài gói) |
-| `docs/project-graph.html` | Graph tra cứu: phụ thuộc giữa tệp, hàm kèm số dòng, luồng đồng bộ, 7 tab dữ liệu, thao tác UI → hàm (mở trực tiếp bằng trình duyệt) |
+| `docs/project-graph.html` | Graph tra cứu: phụ thuộc giữa tệp, hàm kèm số dòng, luồng đồng bộ, 9 tab dữ liệu, thao tác UI → hàm (mở trực tiếp bằng trình duyệt) |
 
 Mục tiêu ngân sách được lưu trong tab `Cài đặt` của Sheet (khóa `budgetTarget`), không đổi cấu trúc các tab; không cần cập nhật Apps Script cho tính năng này. `.github/workflows/test.yml` tự chạy `npm test` mỗi khi đẩy mã lên GitHub (token đẩy mã cần quyền **Workflows: Read and write** để cập nhật tệp này).
 
@@ -37,7 +38,7 @@ Mục tiêu ngân sách được lưu trong tab `Cài đặt` của Sheet (khóa
 2. Trong Apps Script, chọn **Triển khai → Triển khai mới → Ứng dụng web**. Chọn **Thực thi với tư cách: Tôi** và **Ai có quyền truy cập: Bất kỳ ai** (không chọn mục bắt buộc có Tài khoản Google). Nhấn **Triển khai**, cấp quyền cho chính tài khoản sở hữu Sheet nếu Google yêu cầu.
 3. Sao chép **URL ứng dụng web** kết thúc bằng `/exec`. Dán vào `webAppUrl` trong [sheet-config.js](./sheet-config.js). Không dùng URL thử nghiệm kết thúc bằng `/dev`.
 4. Chạy `http://127.0.0.1:5500/` bằng Live Server rồi mở tab ẩn danh. Trang sẽ tự tải Sheet. Thử thêm một công việc và kiểm tra tab `Công việc` trong Sheet. Khi dòng trạng thái báo **Đã đồng bộ Google Sheets**, bản ghi đã được đọc lại và xác nhận. Không cần đăng nhập Google trên website.
-5. Đưa `index.html`, `styles.css`, `app.js`, `stats.js`, `charts.js`, `xlsx.js`, `backups.js`, `sheet-config.js`, `sheet-schema.js`, `sheet-sync.js` lên cùng một nhánh GitHub. Vào **Settings → Pages → Deploy from a branch**, chọn nhánh chính và thư mục `/ (root)`. Mở URL Pages để thử tiếp. Apps Script không cần thêm GitHub Pages vào OAuth origins.
+5. Đưa `index.html`, `styles.css`, `app.js`, `stats.js`, `seating.js`, `charts.js`, `xlsx.js`, `backups.js`, `sheet-config.js`, `sheet-schema.js`, `sheet-sync.js` lên cùng một nhánh GitHub. Vào **Settings → Pages → Deploy from a branch**, chọn nhánh chính và thư mục `/ (root)`. Mở URL Pages để thử tiếp. Apps Script không cần thêm GitHub Pages vào OAuth origins.
 
 Nếu sửa mã Apps Script sau khi triển khai, vào **Triển khai → Quản lý các bản triển khai → Chỉnh sửa → Phiên bản mới → Triển khai** để URL `/exec` dùng mã mới.
 
