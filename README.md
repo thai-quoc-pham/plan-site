@@ -1,6 +1,6 @@
 # Kế hoạch đám cưới · Tự đồng bộ Google Sheets
 
-Website tĩnh HTML/CSS/JavaScript chạy trên GitHub Pages. Dữ liệu lịch trình, checklist, công việc, nhóm khách, khách mời, ngân sách và cài đặt nằm ở bảy tab riêng trong một file Google Sheets do bạn sở hữu (ID khai báo trong `apps-script/Code.gs` và `sheet-config.js`).
+Website tĩnh HTML/CSS/JavaScript chạy trên GitHub Pages. Dữ liệu lịch trình, checklist, công việc, nhóm khách, khách mời, ngân sách, bàn tiệc, ràng buộc chỗ ngồi và cài đặt nằm ở chín tab riêng trong một file Google Sheets do bạn sở hữu (ID khai báo trong `apps-script/Code.gs` và `sheet-config.js`).
 
 **Sau lần cập nhật cột STT:** Bảy tab hiện có cột `STT` ở A và ID/khóa chuyển sang B. Bản Apps Script đã triển khai trước đó sẽ báo `Sai tiêu đề tab Cài đặt` cho đến khi bạn dán lại [apps-script/Code.gs](./apps-script/Code.gs) và chọn **Triển khai → Quản lý các bản triển khai → Chỉnh sửa → Phiên bản mới → Triển khai**. Giữ nguyên URL `/exec` và tải lại website sau khi triển khai.
 
@@ -43,11 +43,13 @@ Nếu sửa mã Apps Script sau khi triển khai, vào **Triển khai → Quản
 
 ## Cách đồng bộ
 
+**Bắt buộc sau bản cập nhật xếp bàn (14/12/2026):** dán lại toàn bộ [apps-script/Code.gs](./apps-script/Code.gs), rồi **Triển khai → Quản lý các bản triển khai → Chỉnh sửa → Phiên bản mới → Triển khai** (giữ nguyên URL `/exec`). Bản này thêm hai tab **Bàn tiệc** và **Ràng buộc chỗ ngồi** (tổng cộng chín tab); Apps Script tự tạo hai tab đó trong Sheet khi chưa có, bạn không cần tạo tay. Trước khi triển khai lại, website vẫn dùng bình thường nhưng các thay đổi danh sách bàn chỉ được giữ trên thiết bị này, chưa lên Sheet.
+
 **Bắt buộc sau bản cập nhật an toàn dữ liệu (14/12/2026):** dán lại toàn bộ [apps-script/Code.gs](./apps-script/Code.gs), rồi **Triển khai → Quản lý các bản triển khai → Chỉnh sửa → Phiên bản mới → Triển khai** (giữ nguyên URL `/exec`). Trước khi triển khai lại, website vẫn ghi được như cũ nhưng chưa có các bảo vệ dưới đây (ô bắt đầu bằng `=` vẫn bị từ chối, lệnh thêm gửi lại vẫn ghi đè dòng). Sau khi triển khai, thử ghi một ghi chú `=))` trên web rồi xem lại trên Sheet.
 
 **Bắt buộc sau lần cập nhật ghi theo từng dòng (13/12/2026):** dán lại toàn bộ [apps-script/Code.gs](./apps-script/Code.gs) vào trình soạn Apps Script, rồi **Triển khai → Quản lý các bản triển khai → Chỉnh sửa → Phiên bản mới → Triển khai** (giữ nguyên URL `/exec`). Khi Apps Script còn là bản cũ, website báo “Cần triển khai lại Apps Script” và **không ghi gì lên Sheet** (thay đổi vẫn nằm trong hàng đợi trên máy, gửi tiếp sau khi triển khai). Ngược lại, Code.gs mới từ chối trang web cũ còn trong bộ nhớ trình duyệt (“Trang web đang là bản cũ”), nên trang cũ không thể ghi đè cả tab.
 
-- **Google Sheet là dữ liệu gốc.** Mở trang: website tải bảy tab từ Sheet và hiển thị đúng dữ liệu đó (cộng các thay đổi còn chờ gửi). Dữ liệu cũ trên máy khác Sheet được lưu thành bản sao trong Cài đặt, **không bao giờ được ghi lên Sheet một cách tự động**. Vì vậy dữ liệu trên máy bị trống hay hỏng cũng không làm trống Sheet.
+- **Google Sheet là dữ liệu gốc.** Mở trang: website tải chín tab từ Sheet và hiển thị đúng dữ liệu đó (cộng các thay đổi còn chờ gửi). Dữ liệu cũ trên máy khác Sheet được lưu thành bản sao trong Cài đặt, **không bao giờ được ghi lên Sheet một cách tự động**. Vì vậy dữ liệu trên máy bị trống hay hỏng cũng không làm trống Sheet.
 - **Mỗi thao tác chỉ đụng đúng dòng đó.** Thêm, sửa, xóa hoặc đánh dấu trên web tạo một lệnh theo ID (`add`, `update`, `delete`), xếp vào hàng đợi trên máy rồi gửi. Apps Script tìm dòng theo cột ID (tab Cài đặt: cột `Khóa`):
   - thêm: chưa có ID thì thêm dòng cuối; đã có thì **không ghi gì** (lệnh gửi lại, kể cả sau nhiều giờ, không ghi đè dữ liệu mới hơn). Dòng cuối tab chỉ được dùng lại khi thật sự trống; dòng gõ tay chưa có ID được giữ nguyên (nhưng website sẽ báo lỗi “thiếu ID/khóa” cho đến khi bạn điền ID hoặc xóa dòng đó trên Sheet);
   - sửa: chỉ ghi các ô đã đổi, các ô khác giữ bản trên Sheet, nên hai nơi sửa hai ô khác nhau của cùng một dòng đều được giữ; cùng một ô thì lần ghi sau thắng;
@@ -71,9 +73,9 @@ Nếu sửa mã Apps Script sau khi triển khai, vào **Triển khai → Quản
 
 ## Quyền truy cập và dữ liệu cá nhân
 
-Chế độ **Bất kỳ ai**, chạy bằng quyền chủ Sheet, nghĩa là **ai biết URL Apps Script đều đọc/sửa được dữ liệu của bảy tab** (website không có mật khẩu). URL nằm trong mã GitHub công khai, nên coi như ai mở được website cũng sửa được dữ liệu. Không nhập thông tin riêng tư của khách nếu bạn không chấp nhận mức công khai này. Sao lưu Sheet hoặc xuất JSON định kỳ. Muốn hạn chế người sửa, cần thêm xác thực và máy chủ có kiểm soát quyền; GitHub Pages thuần tĩnh không thể giấu khóa ghi một cách an toàn.
+Chế độ **Bất kỳ ai**, chạy bằng quyền chủ Sheet, nghĩa là **ai biết URL Apps Script đều đọc/sửa được dữ liệu của chín tab** (website không có mật khẩu). URL nằm trong mã GitHub công khai, nên coi như ai mở được website cũng sửa được dữ liệu. Không nhập thông tin riêng tư của khách nếu bạn không chấp nhận mức công khai này. Sao lưu Sheet hoặc xuất JSON định kỳ. Muốn hạn chế người sửa, cần thêm xác thực và máy chủ có kiểm soát quyền; GitHub Pages thuần tĩnh không thể giấu khóa ghi một cách an toàn.
 
-Mã Apps Script cố định ID Sheet, chỉ cho phép bảy tab, kiểm tra cấu trúc và giới hạn kích thước yêu cầu; những giới hạn này không ngăn người khác cố ý sửa hoặc xóa dữ liệu trong phạm vi đã mở công khai. Không đăng khóa dịch vụ, client secret hay access token vào GitHub.
+Mã Apps Script cố định ID Sheet, chỉ cho phép chín tab, kiểm tra cấu trúc và giới hạn kích thước yêu cầu; những giới hạn này không ngăn người khác cố ý sửa hoặc xóa dữ liệu trong phạm vi đã mở công khai. Không đăng khóa dịch vụ, client secret hay access token vào GitHub.
 
 ## Kiểm thử và sao lưu
 

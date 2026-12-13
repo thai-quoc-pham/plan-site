@@ -1,7 +1,7 @@
   /**
    * Dán vào Extensions → Apps Script của chính file Google Sheets này.
    * Triển khai Web app: Execute as me; Who has access: Anyone.
-   * Endpoint chỉ đọc/ghi bảy tab được khai báo, không dùng DriveApp.
+   * Endpoint chỉ đọc/ghi chín tab được khai báo, không dùng DriveApp.
    */
   const SPREADSHEET_ID = '1s2dMJTbWsNWWQVhfWqozZsfrl6300EFnG5x1euFo7qw';
   const COLUMNS = {
@@ -11,13 +11,17 @@
     'Công việc': ['ID', 'Công việc', 'Danh mục', 'Ưu tiên', 'Hạn', 'Phụ trách', 'Trạng thái', 'Ghi chú', 'Nguồn'],
     'Nhóm khách': ['ID', 'Tên nhóm', 'Thứ tự'],
     'Khách mời': ['ID', 'ID nhóm', 'Họ tên', 'Số điện thoại', 'Người đi cùng', 'Xác nhận', 'Đã đến', 'Bàn', 'Đã gửi thiệp', 'Ghi chú'],
-    'Ngân sách': ['ID', 'Khoản chi', 'Danh mục', 'Dự trù (VND)', 'Thực tế (VND)', 'Đã thanh toán (VND)', 'Nhà cung cấp', 'Hạn', 'Ghi chú']
+    'Ngân sách': ['ID', 'Khoản chi', 'Danh mục', 'Dự trù (VND)', 'Thực tế (VND)', 'Đã thanh toán (VND)', 'Nhà cung cấp', 'Hạn', 'Ghi chú'],
+    'Bàn tiệc': ['ID', 'Mã bàn', 'Sức chứa', 'Phía', 'Vị trí', 'Ghi chú', 'Thứ tự'],
+    'Ràng buộc chỗ ngồi': ['ID', 'Khách A', 'Khách B', 'Loại']
   };
+  // Hai tab thêm sau: Sheet cũ chưa có thì được tự tạo (không cột STT). Tab khác thiếu vẫn là lỗi.
+  const OPTIONAL = ['Bàn tiệc', 'Ràng buộc chỗ ngồi'];
   const NAMES = Object.keys(COLUMNS);
 const HEADERS = Object.fromEntries(NAMES.map(name => [name, ['STT'].concat(COLUMNS[name])]));
   const BOOLEAN_COLS = {'Lịch trình':11,'Checklist':4,'Khách mời':9};
   // Mọi cột khác được ghi dạng văn bản, để Sheets không đổi "0901234567" thành 901234567 hay tự đổi chuỗi ngày.
-  const NUMBER_COLS = {'Nhóm khách':[3],'Khách mời':[5,7],'Ngân sách':[4,5,6]};
+  const NUMBER_COLS = {'Nhóm khách':[3],'Khách mời':[5,7],'Ngân sách':[4,5,6],'Bàn tiệc':[3,7]};
 
   function output_(value, callback) {
     const json = JSON.stringify(value);
@@ -30,8 +34,11 @@ const HEADERS = Object.fromEntries(NAMES.map(name => [name, ['STT'].concat(COLUM
 
   function sheet_(book, name) {
     const sheet = book.getSheetByName(name);
-    if (!sheet) throw new Error('Thiếu tab ' + name);
-    return sheet;
+    if (sheet) return sheet;
+    if (!OPTIONAL.includes(name)) throw new Error('Thiếu tab ' + name);
+    const created = book.insertSheet(name);
+    created.getRange(1, 1, 1, COLUMNS[name].length).setValues([COLUMNS[name]]);
+    return created;
   }
 
   function value_(value, name, column) {
@@ -61,7 +68,7 @@ function dataRows_(matrix) {
   return matrix.slice(1).map(row => matrix[0][0] === 'STT' ? row.slice(1) : row);
 }
 
-  // Đọc bảy tab, không khóa: người gọi tự giữ khóa.
+  // Đọc chín tab, không khóa: người gọi tự giữ khóa.
   function read_(book) {
     const matrices = {};
     NAMES.forEach(name => { matrices[name] = matrix_(book, name); });
