@@ -22,6 +22,9 @@
     return k;
   }
 
+  /** Nhãn hiển thị: "5", "Bàn 5", "bàn  5" đều ra "Bàn 5"; phần mã còn lại giữ nguyên cách gõ. */
+  const tableLabel = code => 'Bàn ' + String(code == null ? '' : code).trim().replace(/^b[aàáảãạâầấẩẫậăằắẳẵặ]n(?=\s|\d)\s*/i, '');
+
   /** Đọc nhãn #tag, #tagN, #tag:N trong ghi chú (không dấu, không phân biệt hoa thường); lặp thì cộng dồn. */
   function parseTags(note) {
     const out = {};
@@ -66,7 +69,7 @@
       const key = tableKey(t.code), v = newView(t, key, t.code);
       declared.push(v);
       if (!key) continue;
-      if (views.has(key)) add('yellow', 'duplicate-code', `Bàn ${views.get(key).code} và bàn ${t.code} trùng mã, khách sẽ được xếp vào bàn ${views.get(key).code}.`, { key });
+      if (views.has(key)) add('yellow', 'duplicate-code', `${tableLabel(views.get(key).code)} và ${tableLabel(t.code).toLowerCase().replace(/^bàn/, 'bàn')} trùng mã, khách sẽ được xếp vào ${tableLabel(views.get(key).code).replace(/^Bàn/, 'bàn')}.`, { key });
       else views.set(key, v);
     }
     const undeclared = [], unassigned = [], seated = [], declinedRefs = [];
@@ -90,7 +93,7 @@
     const all = [...declared, ...undeclared];
 
     for (const v of all) {
-      const label = `Bàn ${v.code}`;
+      const label = tableLabel(v.code);
       if (v.sure > v.capacity) add('red', 'over-sure', `${label} có ${v.sure} người chắc chắn, vượt sức chứa ${v.capacity}.`, { key: v.key });
       else if (v.sure + v.unsure > v.capacity) add('yellow', 'over-unsure', `${label} có ${v.sure + v.unsure} người kể cả khách chưa chắc, có thể vượt sức chứa ${v.capacity}.`, { key: v.key });
       const free = v.declined.reduce((t, r) => t + r.seats, 0);
@@ -122,12 +125,12 @@
       if (!tableHas(tag)) return;
       for (const [v, ref] of seated) if (need.some(t => ref.tags[t]) && !v.tags[tag]) add('yellow', type, text(ref, v), { key: v.key, guestIds: [ref.id] });
     };
-    check('access', ['xelan', 'nguoigia'], 'loidi', (r, v) => `${r.name} cần đi lại thuận tiện nhưng bàn ${v.code} không gần lối đi.`);
-    check('veg', ['chay'], 'chay', (r, v) => `${r.name} ăn chay nhưng bàn ${v.code} không có nhãn ăn chay.`);
+    check('access', ['xelan', 'nguoigia'], 'loidi', (r, v) => `${r.name} cần đi lại thuận tiện nhưng ${tableLabel(v.code).replace(/^Bàn/, 'bàn')} không gần lối đi.`);
+    check('veg', ['chay'], 'chay', (r, v) => `${r.name} ăn chay nhưng ${tableLabel(v.code).replace(/^Bàn/, 'bàn')} không có nhãn ăn chay.`);
 
     warnings.sort((a, b) => (a.level === 'red' ? 0 : 1) - (b.level === 'red' ? 0 : 1));
     return { tables: all, unassigned, warnings, sure, unsure, capacity, neededTables };
   }
 
-  return { tableKey, TAGS, parseTags, toggleTag, nextCodes, seatingStats };
+  return { tableKey, tableLabel, TAGS, parseTags, toggleTag, nextCodes, seatingStats };
 });

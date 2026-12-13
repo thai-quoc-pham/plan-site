@@ -116,4 +116,13 @@ const find=(r,t)=>r.warnings.filter(w=>w.type===t);
   const r=S.seatingStats(groups,[tb('1','','Bàn #vip')],{tableSize:10});
   assert.deepEqual(r.tables[0].need,{chay:4});assert.deepEqual(r.tables[0].tags,{vip:1});
 }
+// tableLabel + không lặp "Bàn"
+for(const [i,o] of [['5','Bàn 5'],['Bàn 5','Bàn 5'],['bàn  5','Bàn 5'],['VIP1','Bàn VIP1']]) assert.equal(S.tableLabel(i),o);
+{
+  const groups=[g('g','G',[p('1','A','no',0,{table:'Bàn 5'}),p('2','B','yes',0,{table:'Bàn 12'})])];
+  const r=S.seatingStats(groups,[tb('Bàn 5')],{tableSize:10});
+  assert.equal(find(r,'declined-holding')[0].text,'Bàn 5 trống 1 chỗ do khách từ chối.');
+  assert.equal(find(r,'undeclared')[0].text,'Bàn 12 có khách nhưng chưa khai báo trong danh sách bàn.');
+  assert.ok(r.warnings.every(w=>!/Bàn bàn|Bàn Bàn|bàn Bàn/i.test(w.text)));
+}
 console.log('seating ok');
