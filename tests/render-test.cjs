@@ -465,7 +465,9 @@ assert.deepEqual(ops(app).map(o=>o.id),['t1']);
     // Chọn khách rồi chọn bàn
     app.click('seat-pick',{group:'g1',id:'d'});h=app.html();
     assert.match(h,/data-action="seat-pick" data-group="g1" data-id="d"[^>]*aria-pressed="true"/);
-    for(const [key,label] of [['1','Bàn 1'],['2','Bàn 2'],['3','Bàn 3'],['vip','Bàn VIP']])assert.match(cardOf(h,key),new RegExp(`data-action="seat-place" data-key="${key}"[^>]*aria-label="Xếp Phạm Thu Hà vào ${label}"`));
+    for(const [key,label] of [['1','Bàn 1'],['2','Bàn 2'],['3','Bàn 3'],['vip','Bàn VIP']])assert.match(cardOf(h,key),new RegExp(`data-action="seat-place" data-key="${key}"[^>]*aria-label="Xếp Phạm Thu Hà vào ${label}">(?:<svg[\\s\\S]*?</svg>)? *Xếp Phạm Thu Hà vào ${label}</button>`),'chữ hiển thị nằm trong tên truy cập (WCAG 2.5.3)');
+    assert.match(cardOf(h,'1'),/data-id="a" aria-pressed="false" aria-label="Chọn Nguyễn Văn Hùng để chuyển khỏi Bàn 1 \(3 người · Sẽ đến · Ăn chay\)"/,'tên nút khách có xác nhận và nhãn');
+    assert.match(looseOf(h),/aria-label="Chọn Phạm Thu Hà để xếp bàn \(1 người · Chưa phản hồi · Họ hàng nhà trai\)"/);
     app.click('seat-place',{key:'1'});h=app.html();
     assert.equal(guestOf(app,'d').table,'1');assert.doesNotMatch(h,/aria-pressed="true"[^>]*>[^<]*<span class="seat-guest-name"/);assert.doesNotMatch(h,/data-action="seat-place"/,'đã bỏ chọn');
     assert.match(cardOf(h,'1'),/Phạm Thu Hà/);assert.match(app.toast(),/Đã xếp Phạm Thu Hà vào Bàn 1/);
