@@ -345,6 +345,9 @@ function guestInsights(ss){
  const red=ss.warnings.filter(w=>w.level==='red'),unseated=ss.unassigned.reduce((s,r)=>s+r.seats,0);
  for(const w of red)warns.push(`<li class="bad">${e(w.text)}</li>`);
  if(unseated&&ss.tables.length)warns.push(`<li>${unseated} người chưa được xếp bàn.</li>`);
+ // Lưu ý vàng (bàn có thể vượt nếu khách chưa chắc đều đến…) chỉ đếm ở đây; chi tiết nằm trong Xếp bàn.
+ const notes=ss.tables.length?ss.warnings.length-red.length:0;
+ if(notes)warns.push(`<li>${notes} lưu ý về xếp bàn, xem ở mục Xếp bàn.</li>`);
  const card4=`<section class="panel sidebox tone-${red.length?'danger':warns.length?'wait':'good'}"><h3>Cần kiểm tra</h3>${warns.length?`<ul class="warn-list">${warns.join('')}</ul>`:'<p class="small-text">Không có khách trùng và không có bàn vượt sức chứa.</p>'}</section>`;
  return `<div class="insight-grid">${card1}${card2}${card3}${card4}</div>`;
 }

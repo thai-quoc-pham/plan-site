@@ -551,7 +551,13 @@ assert.deepEqual(ops(app).map(o=>o.id),['t1']);
     // Cần kiểm tra: dòng vượt sức chứa từ seatingStats (gộp mã theo tableKey, sức chứa riêng)
     {const s=base({tableSize:4});s.guestGroups=[{id:'g1',name:'Họ hàng nhà trai',guests:[gp('a','Nguyễn Văn Hùng','yes',1,{table:'1'}),gp('b','Trần Thị Mai','yes',2,{table:'01'})]}];
      let a=boot(s);a.click('tab',{key:'guests'});assert.match(a.html(),/Bàn 1 có 5 người chắc chắn, vượt sức chứa 4\./);
-     s.tables=[tb('t1','1',{capacity:12})];a=boot(s);a.click('tab',{key:'guests'});assert.doesNotMatch(a.html(),/Bàn 1 có \d+ người chắc chắn/);assert.match(a.html(),/Không có khách trùng và không có bàn vượt sức chứa/)}
+     s.tables=[tb('t1','1',{capacity:12})];a=boot(s);a.click('tab',{key:'guests'});assert.doesNotMatch(a.html(),/Bàn 1 có \d+ người chắc chắn/);assert.match(a.html(),/Không có khách trùng và không có bàn vượt sức chứa/)
+     // Chỉ có lưu ý vàng (bàn có thể vượt nếu khách chưa chắc đều đến): không được nói "không có bàn vượt sức chứa"
+     const card=h=>h.slice(h.indexOf('<h3>Cần kiểm tra</h3>')-80,h.indexOf('</section>',h.indexOf('<h3>Cần kiểm tra</h3>')));
+     s.tables=[tb('t1','1',{capacity:4})];s.guestGroups[0].guests[1].rsvp='maybe';a=boot(s);a.click('tab',{key:'guests'});
+     assert.doesNotMatch(card(a.html()),/không có bàn vượt sức chứa/);assert.match(card(a.html()),/2 lưu ý về xếp bàn/,'có thể vượt sức chứa + thiếu chỗ cho 1 người');assert.match(card(a.html()),/tone-wait/);
+     // Chưa có bàn nào: không báo lưu ý xếp bàn (thiếu chỗ là đương nhiên)
+     s.tables=[];s.guestGroups[0].guests.forEach(p=>{p.table=''});a=boot(s);a.click('tab',{key:'guests'});assert.doesNotMatch(card(a.html()),/lưu ý về xếp bàn/)}
   }
   // Thanh "Đang chọn" và cột Chưa xếp cùng dính ở trên: trên máy tính thanh chỉ nằm trên cột thẻ bàn (lệch đúng bằng
   // cột Chưa xếp + khoảng cách) nên không che tiêu đề Chưa xếp; màn hẹp (một cột, Chưa xếp không dính) thanh rộng hết.
