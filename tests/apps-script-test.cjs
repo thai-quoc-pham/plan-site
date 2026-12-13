@@ -242,3 +242,30 @@ test('Ràng buộc chỗ ngồi: add rồi delete đúng dòng; xóa khách khô
   post({ops:[op('delete','Ràng buộc chỗ ngồi','r1')]});
   assert.deepEqual(rows('Ràng buộc chỗ ngồi').map(r=>r[0]),['r2']);
 });
+
+test('tab mới có sẵn nhưng trống (tạo tay, hoặc tạo được tab mà chưa ghi được tiêu đề): ghi dòng tiêu đề rồi tải và ghi bình thường',()=>{
+  reset();NEW_TABS.forEach(name=>{data[name]=[]});
+  const result=get();assert.equal(result.ok,true);assert.equal(Object.keys(result.matrices).length,9);
+  for(const name of NEW_TABS)assert.deepEqual(data[name],[schema.dataColumns[name]],'dòng 1 = tiêu đề');
+  const r=post({ops:[op('add','Bàn tiệc','b1',{row:tableRow('b1','1',10,1)})]});
+  assert.deepEqual(r.results.map(x=>x.status),['ok']);assert.deepEqual(r.matrices['Bàn tiệc'].slice(1).map(row=>row[0]),['b1']);
+});
+
+test('tab mới trùng tên tab riêng của người dùng (khác tiêu đề): không có trong matrices, không bị ghi; 8 tab còn lại vẫn tải; lệnh vào tab đó bị từ chối',()=>{
+  reset();data['Bàn tiệc']=[['Bàn','Khách','Ghi chú'],['1','Anh Ba','']];data['Ràng buộc chỗ ngồi']=[];
+  const before=JSON.stringify(data['Bàn tiệc']),sheet=sheets['Bàn tiệc'];
+  const result=get();assert.equal(result.ok,true);
+  assert.deepEqual(Object.keys(result.matrices).sort(),schema.names.filter(name=>name!=='Bàn tiệc').sort(),'7 tab cũ + Ràng buộc chỗ ngồi');
+  assert.equal(JSON.stringify(data['Bàn tiệc']),before,'GET không ghi vào tab của người dùng');
+  const r=post({ops:[op('add','Bàn tiệc','b1',{row:tableRow('b1','1',10,1)}),op('update','Bàn tiệc','1',{fields:{'Mã bàn':'2'}}),op('delete','Bàn tiệc','1'),op('add','Công việc','t9',{row:todoRow('t9','Mới')})]});
+  assert.equal(r.ok,true);assert.deepEqual(r.results.map(x=>x.status),['rejected','rejected','rejected','ok']);
+  assert.match(r.results[0].error,/Bàn tiệc/);assert.match(r.results[0].error,/tiêu đề/);
+  assert.ok(!('Bàn tiệc' in r.matrices));assert.equal(r.matrices['Công việc'].slice(1).map(row=>row[1]).at(-1),'t9');
+  assert.equal(JSON.stringify(data['Bàn tiệc']),before,'POST không ghi vào tab của người dùng');
+  assert.deepEqual([sheet.formats,[...sheet.checkboxes],sheet.deleted],[{},[],[]],'không đổi định dạng, không xóa dòng');
+});
+
+test('tab cũ sai tiêu đề vẫn báo lỗi như trước',()=>{
+  reset();data['Ngân sách'][0][2]='Tên khác';
+  const result=get();assert.equal(result.ok,false);assert.match(result.error,/Sai tiêu đề tab Ngân sách/);
+});

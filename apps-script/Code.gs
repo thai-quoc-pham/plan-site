@@ -15,8 +15,10 @@
     'Bàn tiệc': ['ID', 'Mã bàn', 'Sức chứa', 'Phía', 'Vị trí', 'Ghi chú', 'Thứ tự'],
     'Ràng buộc chỗ ngồi': ['ID', 'Khách A', 'Khách B', 'Loại']
   };
-  // Hai tab thêm sau: Sheet cũ chưa có thì được tự tạo (không cột STT). Tab khác thiếu vẫn là lỗi.
+  // Hai tab thêm sau: Sheet cũ chưa có (hoặc có mà trống) thì được tự tạo/ghi tiêu đề (không cột STT). Có sẵn mà khác
+  // tiêu đề (vd. tab riêng của người dùng trùng tên) thì coi như chưa có: không đọc, không ghi. Tab khác thiếu vẫn là lỗi.
   const OPTIONAL = ['Bàn tiệc', 'Ràng buộc chỗ ngồi'];
+  const foreign_ = name => 'Tab ' + name + ' trên Google Sheets có tiêu đề khác (có thể là tab riêng trùng tên), nên website không ghi vào. Hãy đổi tên tab đó.';
   const NAMES = Object.keys(COLUMNS);
 const HEADERS = Object.fromEntries(NAMES.map(name => [name, ['STT'].concat(COLUMNS[name])]));
   const BOOLEAN_COLS = {'Lịch trình':11,'Checklist':4,'Khách mời':9};
@@ -34,7 +36,11 @@ const HEADERS = Object.fromEntries(NAMES.map(name => [name, ['STT'].concat(COLUM
 
   function sheet_(book, name) {
     const sheet = book.getSheetByName(name);
-    if (sheet) return sheet;
+    if (sheet) {
+      // Tab mới đã có mà trống (tạo tay, hoặc lần trước tạo được tab nhưng chưa ghi được tiêu đề): ghi tiêu đề.
+      if (OPTIONAL.includes(name) && sheet.getLastRow() === 0) sheet.getRange(1, 1, 1, COLUMNS[name].length).setValues([COLUMNS[name]]);
+      return sheet;
+    }
     if (!OPTIONAL.includes(name)) throw new Error('Thiếu tab ' + name);
     const created = book.insertSheet(name);
     created.getRange(1, 1, 1, COLUMNS[name].length).setValues([COLUMNS[name]]);
@@ -59,7 +65,10 @@ const HEADERS = Object.fromEntries(NAMES.map(name => [name, ['STT'].concat(COLUM
     const values = sheet.getRange(1, 1, Math.max(sheet.getLastRow(), 1), width).getValues()
     .map(row => row.map((value, column) => value_(value, name, column - (serial ? 1 : 0))));
   const expected = serial ? HEADERS[name] : COLUMNS[name];
-  if (expected.some((heading, index) => values[0][index] !== heading)) throw new Error('Sai tiêu đề tab ' + name);
+  if (expected.some((heading, index) => values[0][index] !== heading)) {
+    if (OPTIONAL.includes(name)) return null;   // tab mới khác tiêu đề: coi như chưa có, web giữ lệnh của tab đó
+    throw new Error('Sai tiêu đề tab ' + name);
+  }
     while (values.length > 1 && values[values.length - 1].every(value => value === '')) values.pop();
     return values;
   }
@@ -71,7 +80,7 @@ function dataRows_(matrix) {
   // Đọc chín tab, không khóa: người gọi tự giữ khóa.
   function read_(book) {
     const matrices = {};
-    NAMES.forEach(name => { matrices[name] = matrix_(book, name); });
+    NAMES.forEach(name => { const matrix = matrix_(book, name); if (matrix) matrices[name] = matrix; });
     return matrices;
   }
 
@@ -134,7 +143,9 @@ function dataRows_(matrix) {
   // Mỗi tab đọc một lần; rows[i] là dòng i + 2 trên Sheet, được cập nhật theo từng lệnh.
   function tab_(book, tabs, name) {
     if (!tabs[name]) {
-      const matrix = matrix_(book, name), serial = matrix[0][0] === 'STT';
+      const matrix = matrix_(book, name);
+      if (!matrix) return tabs[name] = {name, foreign:true};   // doPost loại lệnh của tab này, không ghi vào
+      const serial = matrix[0][0] === 'STT';
       tabs[name] = {name, sheet:sheet_(book, name), serial, first:serial ? 2 : 1, rows:dataRows_(matrix)};
     }
     return tabs[name];
@@ -251,7 +262,9 @@ function dataRows_(matrix) {
       const done = cache.getAll(ops.map(op => 'op:' + op.opId)) || {};
       const book = SpreadsheetApp.openById(SPREADSHEET_ID), tabs = {};
       const results = ops.map(op => op.rejected ? {opId:op.opId, status:'rejected', error:op.rejected}
-        : {opId:op.opId, status:done['op:' + op.opId] ? 'duplicate' : apply_(book, tabs, op)});
+        : done['op:' + op.opId] ? {opId:op.opId, status:'duplicate'}
+        : OPTIONAL.includes(op.tab) && tab_(book, tabs, op.tab).foreign ? {opId:op.opId, status:'rejected', error:foreign_(op.tab)}
+        : {opId:op.opId, status:apply_(book, tabs, op)});
       SpreadsheetApp.flush();
       cache.putAll(Object.fromEntries(ops.map(op => ['op:' + op.opId, '1'])), OP_TTL);
       return output_({ok:true, results, matrices:read_(book)});
