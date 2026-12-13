@@ -108,148 +108,170 @@ app=boot(base(),{'wedding-planner-view-v1':'khong-co'});                 // giá
 assert.match(app.html(),/nav-btn active" data-action="tab" data-key="schedule"/);
 
 
-// 6) Nhiều tab, bản sao trên máy, cảnh báo khi rời trang
-const KEY='wedding-planner-local-v1',QKEY='wedding-planner-sheet-pending-v1',FAKE='https://script.google.com/macros/s/TEST/exec';
-const t9=base();t9.todos=[{id:'t9',title:'Việc từ tab khác',category:'Khác',priority:'normal',due:'',assignee:'',status:'open',notes:''}];
+// 6) Đồng bộ theo lệnh ID: nhiều tab, bản sao trên máy, cảnh báo khi rời trang, máy trống không làm trống Sheet
+const Schema=require('../sheet-schema.js');
+const KEY='wedding-planner-local-v1',OKEY='wedding-planner-sheet-ops-v1',QKEY='wedding-planner-sheet-pending-v1',FAKE='https://script.google.com/macros/s/TEST/exec';
+const ops=app=>JSON.parse(app.store[OKEY]??'[]');
+const mkTodo=(id,title,status='open')=>({id,title,category:'Khác',priority:'normal',due:'',assignee:'',status,notes:'',origin:''});
+const t9=base();t9.todos=[mkTodo('t9','Việc từ tab khác')];
+const tst2=base();tst2.todos=[mkTodo('t1','Việc một')];
+// Server giả áp lệnh như Code.gs
+function server(sheetState){
+  const srv={rows:Schema.rowsFor(sheetState),gets:0,posts:[],fail:false};
+  const reply=extra=>({ok:true,json:async()=>({ok:true,matrices:Schema.matrixFor(Schema.stateFromRows(srv.rows,sheetState)),...extra})});
+  srv.fetch=async(url,o)=>{
+    if(srv.fail)throw new TypeError('Failed to fetch');
+    if(o.method==='GET'){srv.gets++;return reply({})}
+    const b=JSON.parse(o.body);srv.posts.push(b);assert.ok(!('changes' in b),'không bao giờ gửi cả tab');
+    const r=Schema.applyOps(srv.rows,b.ops);srv.rows=r.rows;return reply({results:r.results});
+  };
+  return srv;
+}
+const tick=async(n=10)=>{for(let i=0;i<n;i++)await new Promise(r=>setImmediate(r))};
+const runTimers=app=>{app.win.setTimeout=f=>{setImmediate(f);return 1}};
+
+// Tab khác ghi dữ liệu (kể cả dữ liệu trống) vào localStorage: chỉ dựng lại giao diện, không sinh lệnh
 app=boot(base(),{},{webAppUrl:FAKE});app.click('tab',{key:'todo'});
 let before=app.writes.length;app.store[KEY]=JSON.stringify(t9);
 app.fire('storage',{key:KEY,newValue:app.store[KEY]});
 assert.match(app.html(),/Việc từ tab khác/);
 assert.ok(!app.writes.slice(before).includes(KEY),'nhận state từ tab khác không được ghi lại vào localStorage');
-assert.equal(app.store[KEY],JSON.stringify(t9));
-assert.ok(JSON.parse(app.store[QKEY]).pending.includes('Công việc'),'tab ghi xếp hàng tab đã đổi');
-app.fire('storage',{key:'khac',newValue:'{}'});app.fire('storage',{key:KEY,newValue:'không phải JSON'});assert.match(app.html(),/Việc từ tab khác/);
+assert.deepEqual(ops(app),[],'không sinh lệnh từ dữ liệu của tab khác');
+app.store[KEY]=JSON.stringify(base());app.fire('storage',{key:KEY,newValue:app.store[KEY]});assert.deepEqual(ops(app),[]);
+app.fire('storage',{key:'khac',newValue:'{}'});app.fire('storage',{key:KEY,newValue:'không phải JSON'});
 
-// beforeunload: chỉ cảnh báo khi còn thay đổi chưa gửi
+// Mỗi thao tác chỉ sinh lệnh cho đúng dòng đó
+app=boot(tst2,{},{webAppUrl:FAKE});app.click('complete-todo',{id:'t1'});
+assert.deepEqual(ops(app).map(o=>[o.type,o.tab,o.id,o.fields]),[['update','Công việc','t1',{'Trạng thái':'done'}]]);
+const gst2=base();gst2.guestGroups=[{id:'g1',name:'Nhà trai',guests:[1,2,3,4,5].map(i=>gp(String(i),'Khách '+i,'yes'))},{id:'g2',name:'Nhà gái',guests:[]}];
+app=boot(gst2,{},{webAppUrl:FAKE});app.click('delete-group',{id:'g1'});
+assert.deepEqual(ops(app).map(o=>o.type+':'+o.tab+':'+o.id),['update:Nhóm khách:g2','delete:Nhóm khách:g1'],'xóa nhóm: một lệnh xóa, khách do Sheet xóa theo');
+
+// beforeunload: chỉ cảnh báo khi còn lệnh chưa gửi
 assert.ok(app.has('beforeunload')&&app.has('pagehide')&&app.has('online')&&app.has('storage'));
 const leave=()=>{const ev={prevented:false,preventDefault(){this.prevented=true}};app.fire('beforeunload',ev);return ev};
 app=boot(base(),{},{webAppUrl:FAKE});assert.equal(leave().prevented,false);
 app.click('budget-target');app.click('close-modal');
-const tst2=base();tst2.todos=[{id:'t1',title:'Việc một',category:'Khác',priority:'normal',due:'',assignee:'',status:'open',notes:''}];
 app=boot(tst2,{},{webAppUrl:FAKE});app.click('complete-todo',{id:'t1'});
 let ev=leave();assert.equal(ev.prevented,true);assert.equal(ev.returnValue,'');
 
-// Bản sao trên máy: liệt kê trong Cài đặt và khôi phục
-const backupState=base({bride:'Cô dâu bản sao'});
+// Cài đặt: không còn nút xóa tất cả / ghi đè; có nút bỏ thay đổi chưa gửi
+app=boot(base());app.click('settings');
+assert.doesNotMatch(app.modal(),/reset-data|upload-sheet|Xóa tất cả dữ liệu|Ghi dữ liệu máy lên Sheets/);
+assert.doesNotMatch(app.modal(),/data-action="discard-pending"/,'không có gì chờ gửi thì không hiện nút xóa');assert.match(app.modal(),/Chưa có bản sao/);
+
+// Bản sao trên máy: khôi phục chỉ thêm/sửa, không xóa; "Thêm dòng thiếu" chỉ thêm
+const backupState=base({bride:'Cô dâu bản sao'});backupState.todos=[mkTodo('b1','Việc trong bản sao')];
 const backups=JSON.stringify([{at:Date.UTC(2026,11,12,7,32),reason:'Trước khi tải từ Sheets',state:backupState}]);
-app=boot(base(),{'wedding-planner-backups-v1':backups});app.click('settings');
+const at=String(Date.UTC(2026,11,12,7,32));
+app=boot(tst2,{'wedding-planner-backups-v1':backups});app.click('settings');
 assert.match(app.modal(),/Bản sao trên máy/);assert.match(app.modal(),/Trước khi tải từ Sheets/);
 assert.match(app.modal(),/data-action="restore-backup" data-id="0"[^>]*aria-label="Khôi phục bản sao lúc [^"]+"/);
-assert.doesNotMatch(app.modal(),/hãy tải lại dữ liệu trước khi tiếp tục/);
-app.click('restore-backup',{id:'0',at:String(Date.UTC(2026,11,12,7,32))});
+assert.match(app.modal(),/<div class="backup-actions">/);assert.match(app.modal(),/data-action="add-missing-backup" data-id="0"[^>]*aria-label="Thêm lên Sheet các dòng chỉ có trong bản sao lúc [^"]+"/);
+app.click('add-missing-backup',{id:'0',at});
+assert.deepEqual(ops(app).map(o=>o.type+':'+o.id),['add:b1']);
+assert.deepEqual(JSON.parse(app.store[KEY]).todos.map(t=>t.id),['t1','b1']);assert.equal(JSON.parse(app.store[KEY]).meta.bride,'A','không sửa dòng đã có');
+app=boot(tst2,{'wedding-planner-backups-v1':backups});app.click('settings');
+app.click('restore-backup',{id:'0',at});
 assert.equal(JSON.parse(app.store[KEY]).meta.bride,'Cô dâu bản sao');assert.equal(app.modal(),'');
+assert.ok(ops(app).length&&ops(app).every(o=>o.type!=='delete'),'khôi phục không xóa dòng trên Sheet');
 assert.equal(JSON.parse(app.store['wedding-planner-backups-v1'])[0].reason,'Trước khi khôi phục bản sao','lưu dữ liệu hiện tại trước khi khôi phục');
-app=boot(base());app.click('settings');assert.match(app.modal(),/Chưa có bản sao/);
-app=boot(base(),{'wedding-planner-backups-v1':backups});app.win.confirm=()=>false;app.click('settings');app.click('restore-backup',{id:'0',at:String(Date.UTC(2026,11,12,7,32))});
-assert.equal(JSON.parse(app.store[KEY]).meta.bride,'A','Hủy thì không khôi phục');
-// Xóa tất cả dữ liệu: lưu bản sao trước
-app=boot(t9);app.click('reset-data');assert.equal(JSON.parse(app.store['wedding-planner-backups-v1'])[0].state.todos[0].id,'t9');
+app=boot(base(),{'wedding-planner-backups-v1':backups});app.win.confirm=()=>false;app.click('settings');app.click('restore-backup',{id:'0',at});
+assert.equal(JSON.parse(app.store[KEY]).meta.bride,'A','Hủy thì không khôi phục');assert.deepEqual(ops(app),[]);
 
-// Tab phụ: không có khóa đồng bộ
+// Tab phụ: thao tác vào hàng đợi chung, không tự gửi, không cảnh báo khi đóng
 let waitLock=null;
 const locks={request:(name,o,cb)=>{assert.equal(name,'wedding-planner-sync');if(typeof o==='function'){waitLock=o;return new Promise(()=>{})}return Promise.resolve(cb(null))}};
 app=boot(tst2,{},{webAppUrl:FAKE,navigator:{locks}});
 assert.match(app.html(),/Tab khác đang đồng bộ Google Sheets/);assert.equal(typeof waitLock,'function','tab phụ xếp hàng chờ khóa');
-before=app.writes.length;app.click('complete-todo',{id:'t1'});
-assert.equal(JSON.parse(app.store[KEY]).todos[0].status,'done');assert.ok(!app.writes.slice(before).includes(QKEY),'tab phụ không ghi hàng đợi đồng bộ');
+app.click('complete-todo',{id:'t1'});
+assert.equal(JSON.parse(app.store[KEY]).todos[0].status,'done');assert.deepEqual(ops(app).map(o=>o.id),['t1'],'tab phụ thêm lệnh vào hàng đợi chung');
 assert.equal(leave().prevented,false,'tab phụ không cảnh báo khi đóng');
 app.click('retry-sheet');assert.match(app.toast(),/Tab khác đang đồng bộ/);
-app.store[KEY]=JSON.stringify(t9);before=app.writes.length;app.fire('storage',{key:KEY,newValue:app.store[KEY]});app.click('tab',{key:'todo'});
-assert.match(app.html(),/Việc từ tab khác/);assert.ok(!app.writes.slice(before).some(k=>k===KEY||k===QKEY));
+app.store[KEY]=JSON.stringify(t9);app.fire('storage',{key:KEY,newValue:app.store[KEY]});app.click('tab',{key:'todo'});
+assert.match(app.html(),/Việc từ tab khác/);assert.equal(ops(app).length,1);
 app.store['wedding-planner-sync-status']=JSON.stringify({message:'✓ Đã đồng bộ lúc 14:32',error:false});
 app.fire('storage',{key:'wedding-planner-sync-status',newValue:app.store['wedding-planner-sync-status']});
 app.click('tab',{key:'schedule'});assert.match(app.html(),/Tab khác đang đồng bộ Google Sheets · ✓ Đã đồng bộ lúc 14:32/);
 app.store['wedding-planner-sync-status']=JSON.stringify({message:'Mất kết nối · thử lại sau 5 giây',error:true});
 app.fire('storage',{key:'wedding-planner-sync-status',newValue:app.store['wedding-planner-sync-status']});app.click('tab',{key:'todo'});
 assert.match(app.html(),/class="save-caption sync-error">Tab khác đang đồng bộ Google Sheets · Mất kết nối/,'lỗi của tab ghi vẫn tô đỏ sau khi dựng lại');
-// Tab phụ được khóa khi tab ghi đóng: hàng đợi đã lưu sạch → không gửi gì (tab ghi cũ đã nhận và gửi thay đổi qua storage)
-app=boot(tst2,{},{webAppUrl:FAKE,navigator:{locks}});app.click('complete-todo',{id:'t1'});
-waitLock({name:'wedding-planner-sync'});
-assert.deepEqual(JSON.parse(app.store[QKEY]??'{"pending":[]}').pending,[],'tab phụ không tự xếp hàng thay đổi đã giao cho tab ghi');assert.doesNotMatch(app.html(),/Tab khác đang đồng bộ/);
-// Sửa lúc chưa biết vai trò rồi được khóa ngay: vẫn xếp hàng
+// Sửa lúc chưa biết vai trò: lệnh vẫn nằm trong hàng đợi chung
 let grant=null;
 app=boot(tst2,{},{webAppUrl:FAKE,navigator:{locks:{request:(n,o,cb)=>{grant=cb;return new Promise(()=>{})}}}});
 app.click('complete-todo',{id:'t1'});grant({name:'wedding-planner-sync'});
-assert.deepEqual(JSON.parse(app.store[QKEY]).pending,['Công việc']);
-// Sửa lúc chờ rồi thành tab phụ: bỏ, tab ghi lo
-app=boot(tst2,{},{webAppUrl:FAKE,navigator:{locks:{request:(n,o,cb)=>{if(typeof o==='function'){waitLock=o;return new Promise(()=>{})}grant=cb;return new Promise(()=>{})}}}});
-app.click('complete-todo',{id:'t1'});grant(null);waitLock({name:'wedding-planner-sync'});
-assert.deepEqual(JSON.parse(app.store[QKEY]??'{"pending":[]}').pending,[]);
+assert.deepEqual(ops(app).map(o=>o.id),['t1']);
 
-// Mở trang: dữ liệu máy khác Sheet và không có thay đổi chờ gửi → lưu bản sao rồi lấy dữ liệu Sheet (fetch giả, không gọi mạng)
-const Schema=require('../sheet-schema.js');
-const remoteState=base({bride:'Cô dâu trên Sheet'}),revisions=Object.fromEntries(Schema.names.map(n=>[n,'r2']));
-const fakeFetch=async()=>({ok:true,json:async()=>({ok:true,matrices:Schema.matrixFor(remoteState),revisions})});
 (async()=>{
-  app=boot(t9,{'wedding-planner-anonymous-sync-v1':'1'},{webAppUrl:FAKE,fetch:fakeFetch});
-  for(let i=0;i<5;i++)await new Promise(r=>setImmediate(r));
-  assert.equal(JSON.parse(app.store[KEY]).meta.bride,'Cô dâu trên Sheet');
+  // Mở trang: dữ liệu máy khác Sheet → lưu bản sao rồi lấy dữ liệu Sheet; không gửi gì
+  const remoteState=base({bride:'Cô dâu trên Sheet'});remoteState.todos=[mkTodo('r1','Việc trên Sheet')];
+  let srv=server(remoteState);
+  app=boot(t9,{},{webAppUrl:FAKE,fetch:srv.fetch});await tick();
+  assert.equal(JSON.parse(app.store[KEY]).meta.bride,'Cô dâu trên Sheet');assert.equal(srv.posts.length,0);
   const saved=JSON.parse(app.store['wedding-planner-backups-v1']);
   assert.equal(saved.length,1);assert.equal(saved[0].reason,'Trước khi tải từ Sheets');assert.equal(saved[0].state.todos[0].id,'t9');
-  app=boot(remoteState,{'wedding-planner-anonymous-sync-v1':'1'},{webAppUrl:FAKE,fetch:fakeFetch});   // giống Sheet: không lưu bản sao
-  for(let i=0;i<5;i++)await new Promise(r=>setImmediate(r));
+  srv=server(remoteState);app=boot(remoteState,{},{webAppUrl:FAKE,fetch:srv.fetch});await tick();   // giống Sheet: không lưu bản sao
   assert.equal(app.store['wedding-planner-backups-v1'],undefined);
+  // Lỗi cũ: dữ liệu máy hỏng + hàng đợi bản cũ còn tab chờ gửi → Sheet không bị ghi gì
+  const sheetRows=Schema.rowsFor(remoteState);
+  const oldQueue={pending:['Công việc','Lịch trình','Nhóm khách'],revisions:{},baseline:{'Công việc':JSON.stringify(sheetRows['Công việc'])},sent:{}};
+  srv=server(remoteState);
+  app=boot(null,{[KEY]:'không phải JSON','wedding-planner-anonymous-sync-v1':'1',[QKEY]:JSON.stringify(oldQueue)},{webAppUrl:FAKE,fetch:srv.fetch});await tick();
+  assert.equal(srv.posts.length,0,'dữ liệu máy hỏng không được gửi lên Sheet');assert.deepEqual(srv.rows,sheetRows);
+  assert.equal(app.store[QKEY],undefined);assert.deepEqual(JSON.parse(app.store[KEY]).todos.map(t=>t.id),['r1']);
+  // Dữ liệu máy đọc được nhưng trống + hàng đợi cũ: không gửi lệnh xóa, báo cho người dùng
+  {
+    const baseline=Object.fromEntries(Schema.names.map(n=>[n,JSON.stringify(sheetRows[n])]));
+    srv=server(remoteState);
+    app=boot(base(),{[QKEY]:JSON.stringify({pending:Schema.names,revisions:{},baseline,sent:{}})},{webAppUrl:FAKE,fetch:srv.fetch});await tick();
+    assert.ok(srv.posts.every(b=>b.ops.every(o=>o.type!=='delete')),'không gửi lệnh xóa');assert.deepEqual(srv.rows['Công việc'],sheetRows['Công việc']);
+    assert.match(app.toast(),/không được xóa trên Sheet/);
+  }
+  // Không có dữ liệu máy: chỉ tải Sheet
+  // Không có dữ liệu máy (dữ liệu mẫu) nhưng còn hàng đợi cũ: bỏ hàng đợi, không đẩy dữ liệu mẫu lên Sheet
+  srv=server(remoteState);
+  app=boot(null,{[QKEY]:JSON.stringify({pending:Schema.names,revisions:{},baseline:Object.fromEntries(Schema.names.map(n=>[n,JSON.stringify(sheetRows[n])])),sent:{}})},{webAppUrl:FAKE,fetch:srv.fetch});await tick();
+  assert.equal(srv.posts.length,0,'không gửi dữ liệu mẫu');assert.equal(app.store[QKEY],undefined);assert.deepEqual(srv.rows,sheetRows);
+  srv=server(remoteState);app=boot(null,{},{webAppUrl:FAKE,fetch:srv.fetch});await tick();
+  assert.equal(srv.posts.length,0);assert.deepEqual(JSON.parse(app.store[KEY]).todos.map(t=>t.id),['r1']);
+  // Sửa sau khi tải: gửi đúng một lệnh, Sheet giữ các dòng khác
+  runTimers(app);app.click('complete-todo',{id:'r1'});await tick(20);
+  assert.equal(srv.posts.length,1);assert.deepEqual(srv.posts[0].ops.map(o=>o.type+':'+o.id),['update:r1']);
+  assert.equal(srv.rows['Công việc'][0][6],'done');assert.deepEqual(ops(app),[]);app.click('tab',{key:'todo'});assert.match(app.html(),/✓ Đã đồng bộ lúc/);
   // navigator.locks lỗi: vẫn đồng bộ như một tab
   app=boot(base(),{},{webAppUrl:FAKE,navigator:{locks:{request:()=>Promise.reject(Error('SecurityError'))}}});
-  for(let i=0;i<3;i++)await new Promise(r=>setImmediate(r));
-  assert.doesNotMatch(app.html(),/Tab khác đang đồng bộ/);
-  before=app.writes.length;app.click('complete-todo',{id:'x'});app.store[KEY]=JSON.stringify(t9);app.fire('storage',{key:KEY,newValue:app.store[KEY]});
-  assert.ok(JSON.parse(app.store[QKEY]).pending.includes('Công việc'),'khóa lỗi: tab này là tab ghi');
-  // Yêu cầu chờ khóa (lần hai) lỗi: vẫn thành tab ghi
+  await tick(3);assert.doesNotMatch(app.html(),/Tab khác đang đồng bộ/);
   app=boot(base(),{},{webAppUrl:FAKE,navigator:{locks:{request:(n,o,cb)=>typeof o==='function'?Promise.reject(Error('AbortError')):Promise.resolve(cb(null))}}});
-  for(let i=0;i<3;i++)await new Promise(r=>setImmediate(r));
-  assert.doesNotMatch(app.html(),/Tab khác đang đồng bộ/,'khóa chờ lỗi: tab phụ thành tab ghi');
-  // Hàng đợi đã lưu còn tab chờ gửi: tab mới được khóa giữ cặp phiên bản + baseline cũ và gộp, không ghi đè mù
+  await tick(3);assert.doesNotMatch(app.html(),/Tab khác đang đồng bộ/,'khóa chờ lỗi: tab phụ thành tab ghi');
+  // Lần tải đầu thất bại, sửa trong lúc chờ: có mạng lại thì tải Sheet, hiện Sheet + thay đổi, gửi đúng lệnh đó
   {
-    const todo=(id,title)=>({id,title,category:'Khác',priority:'normal',due:'',assignee:'',status:'open',notes:''});
-    const synced=base();synced.todos=[todo('t1','Việc một')];
-    const local=base();local.todos=[{...todo('t1','Việc một'),status:'done'}];          // tab phụ sửa, tab ghi cũ chưa gửi xong
-    let sheet=base();sheet.todos=[todo('t1','Việc một'),todo('t2','Thêm từ điện thoại')];   // máy khác thêm t2
-    const rev=n=>Object.fromEntries(Schema.names.map(name=>[name,n]));let sheetRev=rev('r5');
-    const posts=[],matrices=()=>Schema.matrixFor(sheet);
-    const fetch=async(url,o)=>{
-      if(o.method!=='POST')return{ok:true,json:async()=>({ok:true,matrices:matrices(),revisions:sheetRev})};
-      const b=JSON.parse(o.body);posts.push(b);
-      if(Object.keys(b.expected).some(n=>b.expected[n]!==sheetRev[n]))return{ok:true,json:async()=>({ok:false,conflict:Object.keys(b.expected),matrices:matrices(),revisions:sheetRev})};
-      const rows=Schema.rowsFor(sheet);Object.assign(rows,b.changes);
-      sheet=Schema.parse(Object.fromEntries(Schema.names.map(n=>[n,[Schema.columns[n],...rows[n].map((r,i)=>[i+1,...r])]])),sheet);sheetRev={...sheetRev,...Object.fromEntries(Object.keys(b.changes).map(n=>[n,'r6']))};
-      return{ok:true,json:async()=>({ok:true,matrices:matrices(),revisions:sheetRev})};
-    };
-    const queue={pending:['Công việc'],revisions:rev('r4'),baseline:{'Công việc':JSON.stringify(Schema.rowsFor(synced)['Công việc'])},sent:{}};
-    let take;const lk={request:(n,o,cb)=>{if(typeof o==='function'){take=o;return new Promise(()=>{})}return Promise.resolve(cb(null))}};
-    app=boot(local,{'wedding-planner-anonymous-sync-v1':'1',[QKEY]:JSON.stringify(queue)},{webAppUrl:FAKE,fetch,navigator:{locks:lk}});
-    assert.deepEqual(JSON.parse(app.store[QKEY]).pending,['Công việc'],'tab phụ không đụng hàng đợi');
-    take({name:'wedding-planner-sync'});
-    assert.deepEqual(JSON.parse(app.store[QKEY]).pending,['Công việc']);
-    for(let i=0;i<30;i++)await new Promise(r=>setImmediate(r));
-    assert.equal(posts[0].expected['Công việc'],'r4','giữ phiên bản đã biết của tab chờ gửi');
-    assert.ok(posts.length>=2,'xung đột → gộp rồi gửi lại');
-    const sentIds=posts.at(-1).changes['Công việc'].map(r=>r[0]);
-    assert.deepEqual(sentIds.sort(),['t1','t2'],'không xóa dòng máy khác thêm');
-    assert.equal(sheet.todos.find(x=>x.id==='t1').status,'done');assert.ok(sheet.todos.some(x=>x.id==='t2'));
-    assert.deepEqual(JSON.parse(app.store[KEY]).todos.map(x=>x.id).sort(),['t1','t2']);
-    assert.deepEqual(JSON.parse(app.store[QKEY]).pending,[]);
+    srv=server(remoteState);srv.fail=true;
+    app=boot(remoteState,{},{webAppUrl:FAKE,fetch:srv.fetch});await tick(5);
+    assert.equal(srv.gets,0);app.click('complete-todo',{id:'r1'});assert.equal(ops(app).length,1);
+    srv.rows['Công việc'].push(['r2','Máy khác thêm','Khác','normal','','','open','','']);
+    srv.fail=false;app.fire('online');app.fire('online');await tick(20);
+    assert.equal(srv.gets,1,'có mạng lại: tải lại đúng một lần');
+    assert.deepEqual(srv.posts.map(b=>b.ops.map(o=>o.type+':'+o.id)),[['update:r1']]);
+    assert.deepEqual(JSON.parse(app.store[KEY]).todos.map(t=>t.id+':'+t.status),['r1:done','r2:open']);
+    app.fire('online');await tick(5);assert.equal(srv.gets,1,'đã tải được: không tải lại');
+    srv=server(remoteState);srv.fail=true;
+    app=boot(t9,{},{webAppUrl:FAKE,fetch:srv.fetch});await tick(5);
+    srv.fail=false;app.win.document.visibilityState='visible';app.fireDoc('visibilitychange');await tick(10);
+    assert.equal(srv.gets,1,'quay lại trang: tải lại');assert.equal(JSON.parse(app.store[KEY]).meta.bride,'Cô dâu trên Sheet');
   }
-  // Lần tải Sheet đầu tiên thất bại: có mạng lại hoặc quay lại trang thì tự tải lại, không chồng hai lần tải
+  // Tải từ Sheets: giữ lệnh chưa gửi rồi gửi tiếp; Bỏ thay đổi chưa gửi: lưu bản sao rồi trở về bản Sheet
   {
-    const tick=()=>new Promise(r=>setImmediate(r));
-    let gets=0,fail=true;
-    const fetch=async(url,o)=>{if(o.method==='GET')gets++;if(fail)throw new TypeError('Failed to fetch');return{ok:true,json:async()=>({ok:true,matrices:Schema.matrixFor(remoteState),revisions})}};
-    app=boot(t9,{'wedding-planner-anonymous-sync-v1':'1'},{webAppUrl:FAKE,fetch});
-    for(let i=0;i<5;i++)await tick();
-    assert.equal(gets,1);assert.equal(JSON.parse(app.store[KEY]).meta.bride,'A','chưa tải được Sheet');
-    fail=false;app.fire('online');app.fire('online');
-    for(let i=0;i<5;i++)await tick();
-    assert.equal(gets,2,'có mạng lại: tải lại đúng một lần');
-    assert.equal(JSON.parse(app.store[KEY]).meta.bride,'Cô dâu trên Sheet');
-    app.fire('online');for(let i=0;i<5;i++)await tick();
-    assert.equal(gets,2,'đã tải được: chỉ thử gửi hàng đợi, không tải lại');
-    gets=0;fail=true;
-    app=boot(t9,{'wedding-planner-anonymous-sync-v1':'1'},{webAppUrl:FAKE,fetch});
-    for(let i=0;i<5;i++)await tick();
-    fail=false;app.win.document.visibilityState='visible';app.fireDoc('visibilitychange');
-    for(let i=0;i<5;i++)await tick();
-    assert.equal(gets,2,'quay lại trang: tải lại');assert.equal(JSON.parse(app.store[KEY]).meta.bride,'Cô dâu trên Sheet');
+    srv=server(remoteState);app=boot(remoteState,{},{webAppUrl:FAKE,fetch:srv.fetch});await tick();
+    app.click('complete-todo',{id:'r1'});assert.equal(ops(app).length,1);srv.rows['Công việc'][0][1]='Sửa trên Sheet';
+    app.click('reload-sheet');await tick();
+    assert.deepEqual(JSON.parse(app.store[KEY]).todos.map(t=>t.title+':'+t.status),['Sửa trên Sheet:done']);
+    assert.deepEqual(srv.posts.map(b=>b.ops.map(o=>o.type+':'+o.id+':'+Object.keys(o.fields||{}).join())),[['update:r1:Trạng thái']]);
+    assert.deepEqual(srv.rows['Công việc'][0].slice(0,2).concat(srv.rows['Công việc'][0][6]),['r1','Sửa trên Sheet','done'],'giữ ô sửa trên Sheet');
+    srv.fail=true;app.click('complete-todo',{id:'r1'});assert.equal(ops(app).length,1);
+    app.click('settings');assert.match(app.modal(),/class="settings-danger"[\s\S]*Có 1 thay đổi chưa gửi[\s\S]*data-action="discard-pending"[^>]*>[\s\S]*Bỏ 1 thay đổi chưa gửi/);
+    app.click('discard-pending');await tick();
+    assert.deepEqual(ops(app),[]);assert.equal(JSON.parse(app.store[KEY]).todos[0].status,'done','trở về bản trên Sheet');
+    assert.equal(JSON.parse(app.store['wedding-planner-backups-v1'])[0].reason,'Trước khi bỏ thay đổi chưa gửi');
   }
   // Bộ nhớ đầy khi lưu: bỏ bớt bản sao cũ nhất rồi lưu lại; bỏ hết vẫn không vừa thì báo như cũ
   {
@@ -268,5 +290,5 @@ const fakeFetch=async()=>({ok:true,json:async()=>({ok:true,matrices:Schema.matri
     assert.ok(toasts.some(t=>/bộ nhớ trình duyệt đã đầy/.test(t)),toasts.join(' | '));
     assert.deepEqual(JSON.parse(app.store[BKEY]).map(b=>b.reason),['r2'],'không giúp được thì giữ lại bản sao');
   }
-  console.log('PASS: dựng giao diện ngày cưới trống, ngân sách, khách mời, nút hoàn thành To-do, nhớ tab khi tải lại, nhiều tab, bản sao trên máy, cảnh báo rời trang');
+  console.log('PASS: dựng giao diện ngày cưới trống, ngân sách, khách mời, nút hoàn thành To-do, nhớ tab khi tải lại, nhiều tab, bản sao trên máy, cảnh báo rời trang, đồng bộ theo lệnh ID');
 })().catch(err=>{console.error(err);process.exit(1)});

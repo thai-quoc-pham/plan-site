@@ -17,9 +17,6 @@
   const names = Object.keys(dataColumns);
   // Tab con → tab cha (cột 1 của tab con là ID dòng ở tab cha).
   const parents = {'Checklist': 'Lịch trình', 'Khách mời': 'Nhóm khách'};
-  // Tab con và tab cha luôn được ghi cùng nhau: Apps Script chỉ kiểm phiên bản các tab được gửi, nên gửi lẻ một tab
-  // có thể để lại dòng con mất cha và Sheet không đọc được nữa. Trả về theo thứ tự `names`.
-  const linked = list => names.filter(name => list.includes(name) || list.includes(parents[name]) || list.some(other => parents[other] === name));
   const columns = Object.fromEntries(names.map(name => [name, ['STT', ...dataColumns[name]]]));
   const str = value => value == null ? '' : String(value);
   // Ô ngày do Google Sheets tự đổi kiểu có thể về dạng ISO ('2027-03-15T17:00:00.000Z'); đưa về YYYY-MM-DD theo giờ máy.
@@ -69,43 +66,90 @@
     const budget = body('Ngân sách').map(r => ({id:str(r[0]), name:str(r[1]), category:str(r[2]), estimate:optionalMoney(r[3]), actual:optionalMoney(r[4]), paid:optionalMoney(r[5]), vendor:str(r[6]), due:day(r[7]), note:str(r[8])}));
     return {version:2, meta, schedule, todos, budget, guestGroups};
   }
-  // Thay các tab chưa đồng bộ bằng dữ liệu trên máy; dùng matrixFor để có cột STT, nếu không ID sẽ bị cắt mất.
-  function mergeLocal(remote, local, localNames) {
-    const matrices = matrixFor(remote), localMatrices = matrixFor(local);
-    for (const name of localNames) matrices[name] = localMatrices[name];
-    return parse(matrices, remote);
-  }
-  // Gộp ba chiều theo ID ở cột 0: base là bản đã đồng bộ lần trước, local là máy này, remote là Sheet hiện tại.
-  function mergeRows(base, local, remote) {
-    const index = rows => new Map(rows.map(row => [str(row[0]), row]));
-    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-    const b = index(base), l = index(local), r = index(remote), out = [];
-    const cells = (x, y, z) => Array.from({length: Math.max(x.length, y.length, z.length)}, (_, i) => same(y[i], z[i]) ? y[i] : same(y[i], x[i]) ? z[i] : y[i]);
-    for (const [id, lr] of l) {
-      const rr = r.get(id), br = b.get(id);
-      if (rr) out.push(same(lr, rr) || same(rr, br) ? lr : same(lr, br) ? rr : cells(br || [], lr, rr));
-      else if (!br || !same(lr, br)) out.push(lr);
+  // ---- Lệnh theo ID: mỗi dòng có ID ở cột 0 (tab Cài đặt: cột Khóa); tab con có ID dòng cha ở cột 1. ----
+  // {opId, type:'add', tab, id, row} | {opId, type:'update', tab, id, fields:{tên cột: giá trị}} | {opId, type:'delete', tab, id}
+  const children = Object.fromEntries(Object.entries(parents).map(([child, parent]) => [parent, child]));
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  let opCounter = 0;
+  const opId = () => Date.now().toString(36) + (++opCounter).toString(36) + Math.random().toString(36).slice(2, 10);
+  // So hai bản dữ liệu (kết quả rowsFor) theo ID. allowDelete=false: không sinh lệnh xóa (khôi phục, nhập JSON);
+  // addOnly: chỉ thêm dòng mà `before` chưa có. Dòng con bị xóa cùng dòng cha không sinh lệnh: Sheet tự xóa dòng con.
+  function diffRows(before, after, {allowDelete = true, addOnly = false} = {}) {
+    const ops = [], deletedParents = {};
+    for (const tab of names) {
+      const old = new Map((before[tab] || []).map(row => [str(row[0]), row]));
+      const now = new Map((after[tab] || []).map(row => [str(row[0]), row]));
+      for (const [id, row] of now) {
+        if (!id) continue;
+        const prev = old.get(id);
+        if (!prev) ops.push({opId: opId(), type: 'add', tab, id, row: [...row]});
+        else if (!addOnly && !same(prev, row)) {
+          const fields = {};
+          dataColumns[tab].forEach((column, index) => { if (index && !same(prev[index], row[index])) fields[column] = row[index]; });
+          if (Object.keys(fields).length) ops.push({opId: opId(), type: 'update', tab, id, fields});
+        }
+      }
+      if (!allowDelete || addOnly) continue;
+      deletedParents[tab] = new Set();
+      for (const [id, row] of old) {
+        if (!id || now.has(id)) continue;
+        deletedParents[tab].add(id);
+        if (parents[tab] && deletedParents[parents[tab]]?.has(str(row[1]))) continue;
+        ops.push({opId: opId(), type: 'delete', tab, id});
+      }
     }
-    for (const [id, rr] of r) if (!l.has(id) && (!b.has(id) || !same(rr, b.get(id)))) out.push(rr);
+    return ops;
+  }
+  // Gộp lệnh liên tiếp của cùng một dòng khi lệnh trước chưa gửi (sent): lệnh đã gửi có thể đã lên Sheet nên giữ nguyên.
+  function compactOps(list) {
+    const out = [];
+    for (const op of list) {
+      let index = -1;
+      for (let i = out.length - 1; i >= 0; i--) if (out[i].tab === op.tab && out[i].id === op.id) { index = i; break; }
+      const prev = index < 0 ? null : out[index];
+      if (!prev || prev.sent || op.type === 'add' || prev.type === 'delete') { out.push({...op}); continue; }
+      if (op.type === 'update' && prev.type === 'add') {
+        const row = [...prev.row];
+        for (const [column, value] of Object.entries(op.fields)) { const at = dataColumns[op.tab].indexOf(column); if (at > 0) row[at] = value; }
+        // Đổi dòng cha: dòng cha mới có thể vừa được thêm sau, nên lệnh thêm dòng con phải đứng sau nó.
+        if (parents[op.tab] && dataColumns[op.tab][1] in op.fields) { out.splice(index, 1); out.push({...prev, row}); }
+        else out[index] = {...prev, row};
+      } else if (op.type === 'update') out[index] = {...prev, fields: {...prev.fields, ...op.fields}};
+      else if (prev.type === 'add') {                              // thêm rồi xóa khi chưa gửi: bỏ cả hai
+        out.splice(index, 1);
+        // Dòng con thêm vào dòng cha này (chưa gửi) cũng bỏ, kèm các lệnh sửa chưa gửi của chúng.
+        const child = children[op.tab];
+        if (child) {
+          const gone = new Set(out.filter(x => x.tab === child && x.type === 'add' && !x.sent && str(x.row[1]) === op.id).map(x => x.id));
+          for (let i = out.length - 1; i >= 0; i--) if (out[i].tab === child && gone.has(out[i].id) && !out[i].sent) out.splice(i, 1);
+        }
+      } else { out.splice(index, 1); out.push({...op}); }          // sửa rồi xóa: chỉ còn lệnh xóa
+    }
     return out;
   }
-  // Gộp các tab `mergeNames`, tab khác giữ nguyên của máy này; dòng con mất cha thì thêm cha từ remote rồi base.
-  function mergeState(local, remote, baseRows, mergeNames) {
-    const lr = rowsFor(local), rr = rowsFor(remote), rows = {};
-    for (const name of names) rows[name] = mergeNames.includes(name) ? mergeRows(baseRows[name] || [], lr[name], rr[name]) : lr[name];
-    for (const [child, parent] of Object.entries(parents)) {
-      const known = new Set(rows[parent].map(row => str(row[0])));
-      rows[child] = rows[child].filter(row => {
-        const id = str(row[1]);
-        if (known.has(id)) return true;
-        const found = [rr[parent], baseRows[parent] || []].map(list => list.find(p => str(p[0]) === id)).find(Boolean);
-        if (!found) return false;
-        rows[parent].push(found);
-        known.add(id);
-        return true;
-      });
-    }
-    return parse(Object.fromEntries(names.map(name => [name, [columns[name], ...rows[name].map((row, index) => [index + 1, ...row])]])), local);
+  // Áp lệnh lên bản sao `rows`, theo đúng quy tắc của Code.gs. Trả {rows, results:[{opId,status}]}.
+  function applyOps(rows, ops) {
+    const out = Object.fromEntries(names.map(tab => [tab, (rows[tab] || []).map(row => [...row])]));
+    const find = (tab, id) => out[tab].findIndex(row => str(row[0]) === id);
+    const results = ops.map(op => {
+      const at = find(op.tab, op.id);
+      if (op.type === 'add') {
+        if (parents[op.tab] && find(parents[op.tab], str(op.row[1])) < 0) return {opId: op.opId, status: 'missing-parent'};
+        if (at < 0) out[op.tab].push([...op.row]); else out[op.tab][at] = [...op.row];
+      } else if (op.type === 'update') {
+        if (at < 0) return {opId: op.opId, status: 'missing'};
+        const parentId = op.fields[dataColumns[op.tab][1]];
+        if (parents[op.tab] && parentId !== undefined && find(parents[op.tab], str(parentId)) < 0) return {opId: op.opId, status: 'missing-parent'};
+        for (const [column, value] of Object.entries(op.fields)) { const index = dataColumns[op.tab].indexOf(column); if (index > 0) out[op.tab][at][index] = value; }
+      } else if (op.type === 'delete') {
+        if (at >= 0) out[op.tab].splice(at, 1);
+        const child = children[op.tab];
+        if (child) out[child] = out[child].filter(row => str(row[1]) !== op.id);
+      }
+      return {opId: op.opId, status: 'ok'};
+    });
+    return {rows: out, results};
   }
-  return {columns, dataColumns, names, parents, linked, rowsFor, matrixFor, parse, mergeLocal, mergeRows, mergeState};
+  const stateFromRows = (rows, fallback) => parse(Object.fromEntries(names.map(tab => [tab, [columns[tab], ...rows[tab].map((row, index) => [index + 1, ...row])]])), fallback);
+  return {columns, dataColumns, names, parents, rowsFor, matrixFor, parse, diffRows, compactOps, applyOps, stateFromRows};
 });
