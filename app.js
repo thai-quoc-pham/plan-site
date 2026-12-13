@@ -401,9 +401,15 @@ function openBulkGuests(){
 const backupTime=at=>new Intl.DateTimeFormat('vi-VN',{hour:'2-digit',minute:'2-digit',day:'2-digit',month:'2-digit',year:'numeric'}).format(new Date(at));
 function backupSection(){
  const list=LocalBackups.list(localStorage);
- return `<div class="wide"><h3 class="settings-heading">Bản sao trên máy</h3><p class="small-text">Tự lưu trước khi dữ liệu trên máy bị thay thế (tải từ Sheets, khôi phục, bỏ thay đổi chưa gửi). Giữ ${LocalBackups.MAX} bản gần nhất. <b>Khôi phục</b> ghi các dòng trong bản sao lên Sheet (thêm hoặc sửa); <b>Thêm dòng thiếu</b> chỉ thêm dòng Sheet chưa có. Cả hai không xóa dòng nào trên Sheet.</p>${list.length?`<ul class="backup-list">${list.map((b,i)=>{const t=backupTime(b.at);return `<li><span><b>${e(t)}</b> · ${e(b.reason)}</span><span class="stack">${btn('Khôi phục','restore-backup','btn small',`data-id="${i}" data-at="${e(b.at)}" aria-label="Khôi phục bản sao lúc ${e(t)}"`)}${btn('Thêm dòng thiếu','add-missing-backup','btn small',`data-id="${i}" data-at="${e(b.at)}" aria-label="Thêm lên Sheet các dòng chỉ có trong bản sao lúc ${e(t)}"`)}</span></li>`}).join('')}</ul>`:'<p class="small-text">Chưa có bản sao nào.</p>'}</div>`;
+ return `<div class="wide"><h3 class="settings-heading">Bản sao trên máy</h3><p class="small-text">Tự lưu trước khi dữ liệu trên máy bị thay thế (tải từ Sheets, khôi phục, bỏ thay đổi chưa gửi). Giữ ${LocalBackups.MAX} bản gần nhất. <b>Khôi phục</b> ghi các dòng trong bản sao lên Sheet (thêm hoặc sửa); <b>Thêm dòng thiếu</b> chỉ thêm dòng Sheet chưa có. Cả hai không xóa dòng nào trên Sheet.</p>${list.length?`<ul class="backup-list">${list.map((b,i)=>{const t=backupTime(b.at);return `<li><span><b>${e(t)}</b> · ${e(b.reason)}</span><div class="backup-actions">${btn('Khôi phục','restore-backup','btn small',`data-id="${i}" data-at="${e(b.at)}" aria-label="Khôi phục bản sao lúc ${e(t)}"`)}${btn('Thêm dòng thiếu','add-missing-backup','btn small',`data-id="${i}" data-at="${e(b.at)}" aria-label="Thêm lên Sheet các dòng chỉ có trong bản sao lúc ${e(t)}"`)}</div></li>`}).join('')}</ul>`:'<p class="small-text">Chưa có bản sao nào.</p>'}</div>`;
 }
 const findBackup=(index,at)=>{const b=LocalBackups.list(localStorage)[Number(index)];if(!b||(at&&String(b.at)!==String(at))){toast('Không tìm thấy bản sao này. Hãy mở lại Cài đặt.',true);return null}return b};
+/* Thao tác hủy bỏ tách riêng khỏi các nút đồng bộ, chỉ hiện khi còn thay đổi chờ gửi. */
+function discardSection(){
+ const n=syncRole==='leader'?sheetStore.pendingCount():0;
+ if(!n)return '';
+ return `<div class="settings-danger"><p class="small-text">Có ${n} thay đổi chưa gửi lên Google Sheets. Nếu Sheet từ chối một thay đổi nhiều lần, bạn có thể bỏ các thay đổi này và quay về dữ liệu trên Sheet; dữ liệu hiện tại được lưu thành bản sao.</p>${btn(ico('trash')+` Bỏ ${n} thay đổi chưa gửi`,'discard-pending','btn small danger')}</div>`;
+}
 function restoreBackup(index,at){
  const b=findBackup(index,at);if(!b)return;
  if(!window.confirm(`Khôi phục bản sao lúc ${backupTime(b.at)} (${b.reason})? Các dòng trong bản sao được ghi lên Google Sheets (thêm hoặc sửa); dòng chỉ có trên Sheet được giữ nguyên. Dữ liệu hiện tại cũng được lưu thành một bản sao.`))return;
@@ -420,7 +426,7 @@ function addMissingFromBackup(index,at){
 }
 function openSettings(){
  showModal('Cài đặt & dữ liệu','Mỗi thay đổi được lưu trên máy và tự ghi lên Google Sheets khi Apps Script đã triển khai.',
- inp('groom','Tên chú rể',state.meta.groom,'text')+inp('bride','Tên cô dâu',state.meta.bride,'text')+inp('weddingDate','Ngày cưới (để trống nếu chưa chọn)',state.meta.weddingDate,'date')+inp('tableSize','Số người mỗi mâm',state.meta.tableSize,'number',{min:1,step:1})+inp('budgetTarget','Ngân sách mục tiêu (VND)',state.meta.budgetTarget,'number',{min:0,step:100000,placeholder:'VD: 300000000'})+inp('venue','Địa điểm chính',state.meta.venue,'text',{wide:true})+`<div class="wide"><div class="notice">${ico('info')}${syncRole==='follower'?`${FOLLOWER}. Thay đổi ở tab này được lưu trên máy và tab kia gửi lên Sheet.`:sheetStore.connected?'Đã tải Google Sheets. Mỗi thay đổi trên web được gửi lên Sheet theo từng dòng (theo ID): chỉ dòng bạn thêm, sửa hoặc xóa bị thay đổi, dữ liệu trên máy không bao giờ ghi đè cả tab.':'Chưa tải được Google Sheets. Dữ liệu hiện chỉ lưu trên trình duyệt; kiểm tra URL Apps Script trong sheet-config.js và thử lại.'}</div><div class="stack" style="margin-top:12px">${btn(ico('undo')+' Thử đồng bộ lại','retry-sheet','btn small')}${btn(ico('arrowDown')+' Tải từ Sheets','reload-sheet','btn small')}${btn(ico('arrowUp')+' Khôi phục JSON','import-json','btn small')}${btn(ico('trash')+` Bỏ thay đổi chưa gửi${syncRole==='leader'&&sheetStore.pendingCount()?` (${sheetStore.pendingCount()})`:''}`,'discard-pending','btn small danger')}</div></div>${backupSection()}`,
+ inp('groom','Tên chú rể',state.meta.groom,'text')+inp('bride','Tên cô dâu',state.meta.bride,'text')+inp('weddingDate','Ngày cưới (để trống nếu chưa chọn)',state.meta.weddingDate,'date')+inp('tableSize','Số người mỗi mâm',state.meta.tableSize,'number',{min:1,step:1})+inp('budgetTarget','Ngân sách mục tiêu (VND)',state.meta.budgetTarget,'number',{min:0,step:100000,placeholder:'VD: 300000000'})+inp('venue','Địa điểm chính',state.meta.venue,'text',{wide:true})+`<div class="wide"><div class="notice">${ico('info')}${syncRole==='follower'?`${FOLLOWER}. Thay đổi ở tab này được lưu trên máy và tab kia gửi lên Sheet.`:sheetStore.connected?'Đã tải Google Sheets. Mỗi thay đổi trên web được gửi lên Sheet theo từng dòng (theo ID): chỉ dòng bạn thêm, sửa hoặc xóa bị thay đổi, dữ liệu trên máy không bao giờ ghi đè cả tab.':'Chưa tải được Google Sheets. Dữ liệu hiện chỉ lưu trên trình duyệt; kiểm tra URL Apps Script trong sheet-config.js và thử lại.'}</div><div class="stack" style="margin-top:12px">${btn(ico('undo')+' Thử đồng bộ lại','retry-sheet','btn small')}${btn(ico('arrowDown')+' Tải từ Sheets','reload-sheet','btn small')}${btn(ico('arrowUp')+' Khôi phục JSON','import-json','btn small')}</div>${discardSection()}</div>${backupSection()}`,
  'settings','','', 'Lưu cài đặt');
 }
 function openBudgetTarget(){
@@ -595,10 +601,15 @@ async function reloadSheet(){
   if(sheetStore.busy){toast('Đang đồng bộ. Vui lòng thử lại sau.',true);return}
   const n=sheetStore.pendingCount();
   if(!window.confirm(`Tải dữ liệu mới nhất từ Google Sheets?${n?` ${n} thay đổi chưa gửi vẫn được giữ và gửi tiếp.`:''} Dữ liệu trên máy được lưu thành bản sao trong Cài đặt.`))return;
-  const remote=await sheetStore.connect();
-  if(rowsDiffer(remote))backup('Trước khi tải từ Sheets');
-  state=normalizeState(remote);view.scheduleDate='all';update(false);closeModal();toast('Đã tải dữ liệu mới nhất.');
-  sheetStore.flush();
+  // Đang tải: khóa nút và báo bận (aria-busy) để không bấm lặp và trình đọc màn hình biết đang chờ.
+  const trigger=$('#modal-root [data-action="reload-sheet"]'),label=trigger?.innerHTML;
+  if(trigger){trigger.disabled=true;trigger.setAttribute('aria-busy','true');trigger.innerHTML=ico('arrowDown')+' Đang tải…'}
+  try{
+   const remote=await sheetStore.connect();
+   if(rowsDiffer(remote))backup('Trước khi tải từ Sheets');
+   state=normalizeState(remote);view.scheduleDate='all';update(false);closeModal();toast('Đã tải dữ liệu mới nhất.');
+   sheetStore.flush();
+  }finally{if(trigger?.isConnected){trigger.disabled=false;trigger.removeAttribute('aria-busy');trigger.innerHTML=label}}
  }catch(ex){setSyncStatus(ex.message||'Không thể tải dữ liệu.',true);toast(ex.message||'Không thể tải dữ liệu.',true)}
 }
 function discardPending(){

@@ -158,7 +158,7 @@ let ev=leave();assert.equal(ev.prevented,true);assert.equal(ev.returnValue,'');
 // Cài đặt: không còn nút xóa tất cả / ghi đè; có nút bỏ thay đổi chưa gửi
 app=boot(base());app.click('settings');
 assert.doesNotMatch(app.modal(),/reset-data|upload-sheet|Xóa tất cả dữ liệu|Ghi dữ liệu máy lên Sheets/);
-assert.match(app.modal(),/data-action="discard-pending"/);assert.match(app.modal(),/Chưa có bản sao/);
+assert.doesNotMatch(app.modal(),/data-action="discard-pending"/,'không có gì chờ gửi thì không hiện nút xóa');assert.match(app.modal(),/Chưa có bản sao/);
 
 // Bản sao trên máy: khôi phục chỉ thêm/sửa, không xóa; "Thêm dòng thiếu" chỉ thêm
 const backupState=base({bride:'Cô dâu bản sao'});backupState.todos=[mkTodo('b1','Việc trong bản sao')];
@@ -167,7 +167,7 @@ const at=String(Date.UTC(2026,11,12,7,32));
 app=boot(tst2,{'wedding-planner-backups-v1':backups});app.click('settings');
 assert.match(app.modal(),/Bản sao trên máy/);assert.match(app.modal(),/Trước khi tải từ Sheets/);
 assert.match(app.modal(),/data-action="restore-backup" data-id="0"[^>]*aria-label="Khôi phục bản sao lúc [^"]+"/);
-assert.match(app.modal(),/data-action="add-missing-backup" data-id="0"[^>]*aria-label="Thêm lên Sheet các dòng chỉ có trong bản sao lúc [^"]+"/);
+assert.match(app.modal(),/<div class="backup-actions">/);assert.match(app.modal(),/data-action="add-missing-backup" data-id="0"[^>]*aria-label="Thêm lên Sheet các dòng chỉ có trong bản sao lúc [^"]+"/);
 app.click('add-missing-backup',{id:'0',at});
 assert.deepEqual(ops(app).map(o=>o.type+':'+o.id),['add:b1']);
 assert.deepEqual(JSON.parse(app.store[KEY]).todos.map(t=>t.id),['t1','b1']);assert.equal(JSON.parse(app.store[KEY]).meta.bride,'A','không sửa dòng đã có');
@@ -268,7 +268,7 @@ assert.deepEqual(ops(app).map(o=>o.id),['t1']);
     assert.deepEqual(srv.posts.map(b=>b.ops.map(o=>o.type+':'+o.id+':'+Object.keys(o.fields||{}).join())),[['update:r1:Trạng thái']]);
     assert.deepEqual(srv.rows['Công việc'][0].slice(0,2).concat(srv.rows['Công việc'][0][6]),['r1','Sửa trên Sheet','done'],'giữ ô sửa trên Sheet');
     srv.fail=true;app.click('complete-todo',{id:'r1'});assert.equal(ops(app).length,1);
-    app.click('settings');assert.match(app.modal(),/Bỏ thay đổi chưa gửi \(1\)/);
+    app.click('settings');assert.match(app.modal(),/class="settings-danger"[\s\S]*Có 1 thay đổi chưa gửi[\s\S]*data-action="discard-pending"[^>]*>[\s\S]*Bỏ 1 thay đổi chưa gửi/);
     app.click('discard-pending');await tick();
     assert.deepEqual(ops(app),[]);assert.equal(JSON.parse(app.store[KEY]).todos[0].status,'done','trở về bản trên Sheet');
     assert.equal(JSON.parse(app.store['wedding-planner-backups-v1'])[0].reason,'Trước khi bỏ thay đổi chưa gửi');
