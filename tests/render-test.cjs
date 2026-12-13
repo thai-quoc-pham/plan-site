@@ -137,7 +137,10 @@ function server(sheetState){
     if(srv.fail)throw new TypeError('Failed to fetch');
     if(o.method==='GET'){srv.gets++;return reply({})}
     const b=JSON.parse(o.body);srv.posts.push(b);assert.ok(!('changes' in b),'không bao giờ gửi cả tab');
-    const r=Schema.applyOps(srv.rows,b.ops);srv.rows=r.rows;return reply({results:r.results});
+    // srv.reject: Code.gs từ chối riêng lệnh đầu tiên của lượt gửi (không ghi), các lệnh khác vẫn áp.
+    const rejected=srv.reject?b.ops.slice(0,1):[];srv.reject=false;
+    const r=Schema.applyOps(srv.rows,b.ops.slice(rejected.length));srv.rows=r.rows;
+    return reply({results:[...rejected.map(o=>({opId:o.opId,status:'rejected',error:'Một ô có quá nhiều ký tự.'})),...r.results]});
   };
   return srv;
 }
@@ -286,6 +289,16 @@ assert.deepEqual(ops(app).map(o=>o.id),['t1']);
     app.click('discard-pending');await tick();
     assert.deepEqual(ops(app),[]);assert.equal(JSON.parse(app.store[KEY]).todos[0].status,'done','trở về bản trên Sheet');
     assert.equal(JSON.parse(app.store['wedding-planner-backups-v1'])[0].reason,'Trước khi bỏ thay đổi chưa gửi');
+  }
+  // Lệnh bị Sheets từ chối: lưu bản sao trước khi bỏ, báo người dùng, lệnh khác vẫn lên Sheet
+  {
+    srv=server(remoteState);app=boot(remoteState,{},{webAppUrl:FAKE,fetch:srv.fetch});await tick();
+    const toasts=[];let shown='';Object.defineProperty(app.win.document.querySelector('#toast-root'),'innerHTML',{get:()=>shown,set:v=>{shown=v;toasts.push(v)}});
+    runTimers(app);srv.reject=true;app.click('complete-todo',{id:'r1'});await tick(20);
+    assert.deepEqual(ops(app),[]);assert.equal(srv.rows['Công việc'][0][6],'open','lệnh bị từ chối không được ghi');
+    const saved=JSON.parse(app.store['wedding-planner-backups-v1']||'[]');
+    assert.match(saved[0]?.reason||'',/từ chối/,'lưu bản sao trước khi bỏ thay đổi bị từ chối');assert.equal(saved[0].state.todos[0].status,'done');
+    assert.ok(toasts.some(t=>/bị Google Sheets từ chối/.test(t)),toasts.join(' | '));
   }
   // Bộ nhớ đầy khi lưu: bỏ bớt bản sao cũ nhất rồi lưu lại; bỏ hết vẫn không vừa thì báo như cũ
   {

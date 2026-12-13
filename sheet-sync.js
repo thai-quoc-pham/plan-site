@@ -147,13 +147,18 @@
           writeOps(this.storage, this.ops().filter(op => !ids.has(op.opId)));
           this.setRemote(result.matrices);
           const byId = new Map(list.map(op => [op.opId, op])), notices = [];
-          for (const {opId, status} of result.results) {
+          let rejected = 0;
+          for (const {opId, status, error} of result.results) {
             const op = byId.get(opId);
-            if (op && (status === 'missing' || status === 'missing-parent'))
+            // Code.gs loại riêng lệnh sai (vd. ô quá dài); lệnh khác vẫn được ghi. App lưu bản sao trước khi bỏ.
+            if (op && status === 'rejected') {
+              rejected++;
+              notices.push(`Một thay đổi ở tab ${op.tab} bị Google Sheets từ chối${error ? `: ${error}` : ''}. Dữ liệu trên máy đã được lưu thành bản sao trong Cài đặt.`);
+            } else if (op && (status === 'missing' || status === 'missing-parent'))
               notices.push(status === 'missing' ? `Một dòng ở tab ${op.tab} đã bị xóa trên Google Sheets nên thay đổi được bỏ qua.`
                 : `Dòng cha của một dòng ở tab ${op.tab} đã bị xóa trên Google Sheets nên dòng đó không được thêm.`);
           }
-          this.onRemote?.(this.view(), [...new Set(notices)]);
+          this.onRemote?.(this.view(), [...new Set(notices)], {rejected});
         }
         this.failures = 0; this.retryIn = null; this.lastSyncedAt = Date.now();
         const at = new Date(this.lastSyncedAt);

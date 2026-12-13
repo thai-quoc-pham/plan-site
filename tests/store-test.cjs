@@ -18,7 +18,7 @@ const todo=(id,title,status='open')=>({id,title,category:'Khác',priority:'norma
 const base=()=>({version:2,meta:{bride:'A',groom:'B',weddingDate:'2027-03-16',venue:'',tableSize:10,budgetTarget:''},schedule:[],todos:[todo('t1','Việc 1'),todo('t2','Việc 2')],budget:[],guestGroups:[{id:'g1',name:'Nhà trai',guests:[]}]});
 const empty=()=>({version:2,meta:{bride:'',groom:'',weddingDate:'',venue:'',tableSize:10,budgetTarget:''},schedule:[],todos:[],budget:[],guestGroups:[]});
 const netError=()=>Object.assign(new TypeError('Failed to fetch'),{transient:true});
-let srv,local,notices,remotes;
+let srv,local,notices,remotes,infos;
 function serverPost({ops}){
   srv.bodies.push(ops);
   const fresh=ops.filter(op=>!srv.cache.has(op.opId));
@@ -39,12 +39,12 @@ async function call(method,body){
   return result;
 }
 function make(){
-  const store=new root.SheetStore((m,e)=>notices.push([m,e]),()=>local,{onRemote:(state,list)=>{remotes.push(list);local=state}});
+  const store=new root.SheetStore((m,e)=>notices.push([m,e]),()=>local,{onRemote:(state,list,info)=>{remotes.push(list);infos.push(info);local=state}});
   store.call=call;return store;
 }
 async function setup({sheet=base(),mine=sheet,before}={}){
   memory.clear();timers.clear();fetches.length=0;
-  srv={rows:schema.rowsFor(sheet),gets:0,posts:0,failBefore:0,cache:new Set(),bodies:[]};local=JSON.parse(JSON.stringify(mine));notices=[];remotes=[];
+  srv={rows:schema.rowsFor(sheet),gets:0,posts:0,failBefore:0,cache:new Set(),bodies:[]};local=JSON.parse(JSON.stringify(mine));notices=[];remotes=[];infos=[];
   before?.();
   const store=make();local=await store.connect(local);srv.gets=0;return store;
 }
@@ -186,6 +186,26 @@ test('13b. lỗi cũ: máy trống + hàng đợi cũ đủ 7 tab, mỗi tab ít
   await setup({sheet,mine:empty(),before:()=>memory.set(OLD_KEY,JSON.stringify({pending:schema.names,baseline,revisions:{}}))});
   assert.deepEqual(queued().filter(op=>op.type==='delete'),[]);
   assert.deepEqual(srv.rows,rows);
+});
+
+const plain=value=>JSON.parse(JSON.stringify(value));   // object tạo trong vm thuộc realm khác
+const replyWith=statuses=>{const ops=queued();srv.reply={ok:true,results:ops.map((op,i)=>({opId:op.opId,status:statuses[i],...(statuses[i]==='rejected'?{error:'Một ô có quá nhiều ký tự.'}:{})})),
+  matrices:schema.matrixFor(schema.stateFromRows(srv.rows,base()))}};
+
+test('15. lệnh bị Sheets từ chối: bỏ khỏi hàng đợi, báo kèm lý do, báo số lệnh bị từ chối',async()=>{
+  const s=await setup();
+  edit(s,st=>{st.todos[0].notes='x'.repeat(10001);st.todos[1].title='Sửa'});
+  replyWith(['rejected','ok']);await s.flush();
+  assert.deepEqual(queued(),[]);
+  assert.match(remotes.at(-1).join(' '),/Công việc.*bị Google Sheets từ chối.*Một ô có quá nhiều ký tự/);
+  assert.deepEqual(plain(infos.at(-1)),{rejected:1});assert.match(last()[0],/Đã đồng bộ/);
+});
+
+test('16. exists (lệnh thêm gửi lại): không báo gì',async()=>{
+  const s=await setup();
+  edit(s,st=>{st.todos.push(todo('t3','Mới'))});
+  replyWith(['exists']);await s.flush();
+  assert.deepEqual(queued(),[]);assert.deepEqual(plain(remotes.at(-1)),[]);assert.deepEqual(plain(infos.at(-1)),{rejected:0});
 });
 
 test('14. chưa cấu hình URL: lưu lệnh trên máy, báo chưa triển khai',async()=>{

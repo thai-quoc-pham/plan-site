@@ -197,7 +197,7 @@ const followerToast=()=>toast(`${FOLLOWER}. Hãy thao tác ở tab đó, hoặc 
 const backup=reason=>LocalBackups.add(localStorage,state,reason);
 const rowsDiffer=other=>{const a=SheetSchema.rowsFor(state),b=SheetSchema.rowsFor(other);return SheetSchema.names.some(name=>JSON.stringify(a[name])!==JSON.stringify(b[name]))};
 /* Sau mỗi lần gửi: dữ liệu web = bản Sheet vừa ghi + lệnh còn chờ gửi. */
-const onRemote=(next,notices)=>{state=normalizeState(next);previousRows=SheetSchema.rowsFor(state);persist();render();if(notices.length)toast(notices.join(' '),true)};
+const onRemote=(next,notices,info)=>{if(info?.rejected)backup('Trước khi bỏ thay đổi bị Google Sheets từ chối');state=normalizeState(next);previousRows=SheetSchema.rowsFor(state);persist();render();if(notices.length)toast(notices.join(' '),true)};
 const makeStore=()=>new SheetStore(setSyncStatus,()=>state,{onRemote});
 let sheetStore=makeStore();
 let previousRows=SheetSchema.rowsFor(state);
