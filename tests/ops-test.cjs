@@ -8,7 +8,7 @@ const todo=(id,title,status='open')=>({id,title,category:'Khác',priority:'norma
 const event=(id,tasks=[])=>({id,date:'2027-03-16',start:'09:00',end:'',title:'Sự kiện '+id,kind:'',venue:'',owner:'',status:'planned',notes:'',major:false,tasks});
 const base=()=>({version:2,meta:{bride:'A',groom:'B',weddingDate:'2027-03-16',venue:'',tableSize:10,budgetTarget:''},
   schedule:[event('e1',[{id:'c1',title:'Đón khách',done:false}])],todos:[todo('t1','Việc 1'),todo('t2','Việc 2')],budget:[],
-  guestGroups:[{id:'g1',name:'Nhà trai',guests:[guest('p1','An'),guest('p2','Bình')]},{id:'g2',name:'Nhà gái',guests:[]}]});
+  guestGroups:[{id:'g1',name:'Nhà trai',guests:[guest('p1','An'),guest('p2','Bình')]},{id:'g2',name:'Nhà gái',guests:[]}],tables:[],seatRules:[]});
 const strip=ops=>ops.map(({opId,...op})=>op);
 const diff=(a,b,opts)=>diffRows(rowsFor(a),rowsFor(b),opts);
 
@@ -119,4 +119,17 @@ test('compactOps: bỏ dòng cha chưa gửi thì bỏ luôn lệnh chưa gửi 
     {opId:'c',type:'update',tab:'Khách mời',id:'p9',fields:{'Họ tên':'Y'}},
     {opId:'d',type:'delete',tab:'Nhóm khách',id:'g5'}];
   assert.deepEqual(compactOps(ops),[]);
+});
+
+test('hai tab mới: add/update/delete theo ID; đổi thứ tự bàn chỉ sửa cột Thứ tự',()=>{
+  const tb=(id,code)=>({id,code,capacity:'',side:'chung',location:'',note:''});
+  const a=base();a.tables=[tb('x1','01'),tb('x2','02')];a.seatRules=[{id:'r1',a:'p1',b:'p2',kind:'cung'}];
+  const b=structuredClone(a);b.tables.reverse();
+  assert.deepEqual(strip(diff(a,b)),[{type:'update',tab:'Bàn tiệc',id:'x2',fields:{'Thứ tự':1}},{type:'update',tab:'Bàn tiệc',id:'x1',fields:{'Thứ tự':2}}]);
+  const c=structuredClone(a);c.tables.push(tb('x3','03'));c.tables[0].capacity=12;c.seatRules=[{id:'r2',a:'p1',b:'p2',kind:'khac'}];
+  assert.deepEqual(strip(diff(a,c)),[
+    {type:'update',tab:'Bàn tiệc',id:'x1',fields:{'Sức chứa':12}},
+    {type:'add',tab:'Bàn tiệc',id:'x3',row:['x3','03','','chung','','',3]},
+    {type:'add',tab:'Ràng buộc chỗ ngồi',id:'r2',row:['r2','p1','p2','khac']},
+    {type:'delete',tab:'Ràng buộc chỗ ngồi',id:'r1'}]);
 });
