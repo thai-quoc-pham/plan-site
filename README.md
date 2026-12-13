@@ -43,14 +43,19 @@ Nếu sửa mã Apps Script sau khi triển khai, vào **Triển khai → Quản
 
 ## Cách đồng bộ
 
+**Bắt buộc sau bản cập nhật an toàn dữ liệu (14/12/2026):** dán lại toàn bộ [apps-script/Code.gs](./apps-script/Code.gs), rồi **Triển khai → Quản lý các bản triển khai → Chỉnh sửa → Phiên bản mới → Triển khai** (giữ nguyên URL `/exec`). Trước khi triển khai lại, website vẫn ghi được như cũ nhưng chưa có các bảo vệ dưới đây (ô bắt đầu bằng `=` vẫn bị từ chối, lệnh thêm gửi lại vẫn ghi đè dòng). Sau khi triển khai, thử ghi một ghi chú `=))` trên web rồi xem lại trên Sheet.
+
 **Bắt buộc sau lần cập nhật ghi theo từng dòng (13/12/2026):** dán lại toàn bộ [apps-script/Code.gs](./apps-script/Code.gs) vào trình soạn Apps Script, rồi **Triển khai → Quản lý các bản triển khai → Chỉnh sửa → Phiên bản mới → Triển khai** (giữ nguyên URL `/exec`). Khi Apps Script còn là bản cũ, website báo “Cần triển khai lại Apps Script” và **không ghi gì lên Sheet** (thay đổi vẫn nằm trong hàng đợi trên máy, gửi tiếp sau khi triển khai). Ngược lại, Code.gs mới từ chối trang web cũ còn trong bộ nhớ trình duyệt (“Trang web đang là bản cũ”), nên trang cũ không thể ghi đè cả tab.
 
 - **Google Sheet là dữ liệu gốc.** Mở trang: website tải bảy tab từ Sheet và hiển thị đúng dữ liệu đó (cộng các thay đổi còn chờ gửi). Dữ liệu cũ trên máy khác Sheet được lưu thành bản sao trong Cài đặt, **không bao giờ được ghi lên Sheet một cách tự động**. Vì vậy dữ liệu trên máy bị trống hay hỏng cũng không làm trống Sheet.
 - **Mỗi thao tác chỉ đụng đúng dòng đó.** Thêm, sửa, xóa hoặc đánh dấu trên web tạo một lệnh theo ID (`add`, `update`, `delete`), xếp vào hàng đợi trên máy rồi gửi. Apps Script tìm dòng theo cột ID (tab Cài đặt: cột `Khóa`):
-  - thêm: chưa có ID thì thêm dòng cuối; đã có thì ghi lại dòng đó (gửi lại không bị trùng dòng);
+  - thêm: chưa có ID thì thêm dòng cuối; đã có thì **không ghi gì** (lệnh gửi lại, kể cả sau nhiều giờ, không ghi đè dữ liệu mới hơn). Dòng cuối tab chỉ được dùng lại khi thật sự trống; dòng gõ tay chưa có ID được giữ nguyên;
   - sửa: chỉ ghi các ô đã đổi, các ô khác giữ bản trên Sheet, nên hai nơi sửa hai ô khác nhau của cùng một dòng đều được giữ; cùng một ô thì lần ghi sau thắng;
   - xóa: xóa đúng dòng đó; xóa sự kiện thì xóa luôn checklist của nó, xóa nhóm khách thì xóa luôn khách trong nhóm;
-  - dòng đã bị xóa trên Sheet thì lệnh sửa được bỏ qua và website báo; thêm khách vào nhóm đã bị xóa trên Sheet cũng được bỏ qua.
+  - dòng đã bị xóa trên Sheet thì lệnh sửa được bỏ qua và website báo; thêm khách vào nhóm đã bị xóa trên Sheet cũng được bỏ qua;
+  - trước khi ghi hay xóa, Apps Script đọc lại ô ID ở dòng đó; nếu ai vừa chèn, xóa hay sắp xếp dòng trực tiếp trên Sheet thì đọc lại cả tab và tìm lại dòng. Vẫn nên tránh sắp xếp tab đúng lúc web đang đồng bộ;
+  - nội dung bắt đầu bằng `=` (vd. `=))`) được lưu thành chữ, không thành công thức;
+  - một lệnh sai (vd. ô dài hơn 10.000 ký tự) chỉ bị loại riêng, các lệnh khác vẫn được ghi; website lưu bản sao trên máy trong Cài đặt rồi báo lý do, nên hàng đợi không bị kẹt.
   Apps Script nhớ mã lệnh đã làm trong 6 giờ: lệnh gửi lại (mất phản hồi, gửi khi đóng trang) không được làm lần hai. Không có lệnh nào xóa hay ghi lại cả tab; một lần gửi có tối đa 50 lệnh xóa, và một thao tác trên web xóa hơn 3 dòng cùng lúc thì website không gửi các lệnh xóa đó.
 - Mất mạng hoặc Apps Script tạm lỗi khi gửi: lệnh vẫn nằm trong hàng đợi trên máy, website tự thử lại (2, 5, 15, 30, 60 giây) và thử ngay khi có mạng lại hoặc khi quay lại trang. Nếu lần tải Sheet lúc mở trang thất bại, website tự tải lại khi có mạng lại hoặc khi quay lại trang, rồi gửi các thay đổi đã làm trong lúc chờ. Dòng trạng thái cho biết số thay đổi chờ gửi; nút **Cài đặt → Thử đồng bộ lại** thử ngay.
 - **Cài đặt → Bỏ thay đổi chưa gửi:** dùng khi một thay đổi bị Apps Script từ chối mãi. Website lưu bản sao rồi trở về dữ liệu trên Sheet.
@@ -59,6 +64,7 @@ Nếu sửa mã Apps Script sau khi triển khai, vào **Triển khai → Quản
 - Bản sao trên máy: trước khi dữ liệu trên máy bị thay thế (tải từ Sheets, khôi phục, bỏ thay đổi chưa gửi), website lưu một bản sao trong trình duyệt (giữ 10 bản gần nhất). Ở **Cài đặt → Bản sao trên máy**: **Khôi phục** ghi các dòng trong bản sao lên Sheet (thêm hoặc sửa); **Thêm dòng thiếu** chỉ thêm những dòng Sheet chưa có. Cả hai không xóa dòng nào trên Sheet. Khôi phục JSON cũng vậy. Khi bộ nhớ trình duyệt đầy, website bỏ dần bản sao cũ nhất để lưu dữ liệu đang dùng.
 - Không còn nút “Xóa tất cả dữ liệu” và “Ghi dữ liệu máy lên Sheets”: muốn xóa hàng loạt, hãy xóa trực tiếp trên Google Sheets rồi bấm **Tải từ Sheets**.
 - Cột `STT` ở A được tự đánh số theo các dòng có ID/khóa ở B, kể cả khi thêm dòng trực tiếp trong Sheet. Đây chỉ là số để xem; không dùng STT thay cho ID và không sửa công thức trong cột A. ID cũ và các liên kết `ID sự kiện`, `ID nhóm` được giữ nguyên.
+- Form sửa giữ nguyên các cột không có trên form (vd. `Nguồn`) và giá trị gõ tay trên Sheet không nằm trong danh sách chọn; ô ngày/giờ có giá trị sai định dạng hiện thành ô chữ để không bị xóa trống khi lưu.
 - Nút **Sửa tên và ngày cưới** ở góc phải trên cập nhật tên, ngày, số ngày đếm ngược và phần cài đặt. Ngày của từng sự kiện và hạn công việc giữ nguyên.
 - Khi URL Apps Script còn trống, dịch vụ không hoạt động, hoặc Apps Script vẫn là bản triển khai từ trước lần cập nhật cột `STT` (xem đầu trang), website vẫn lưu trên trình duyệt nhưng **chưa ghi lên Sheet**. Khi dịch vụ chỉ tạm lỗi, website tự tải lại Sheet lúc có mạng lại hoặc lúc quay lại trang; hoặc bấm **Cài đặt → Thử đồng bộ lại**. Không coi dòng trạng thái này là đã đồng bộ.
 - Thay đổi làm trực tiếp trên Sheet hiện trên web sau lần gửi tiếp theo (phản hồi mỗi lần gửi kèm dữ liệu Sheet mới nhất), khi mở lại trang, hoặc khi bấm **Tải từ Sheets** (dữ liệu trên máy được lưu thành bản sao trước khi thay).
