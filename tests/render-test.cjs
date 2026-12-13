@@ -84,6 +84,20 @@ assert.match(h,/aria-label="Chuyển về chưa hoàn thành: Việc một"/);as
 app.click('complete-todo',{id:'t1'});h=app.html();
 assert.equal(savedTodos()[0].status,'open');assert.match(h,/aria-label="Đánh dấu hoàn thành: Việc một"/);assert.doesNotMatch(h,/is-done|todo-completed/);
 
+// 4b) To-do: Đang làm → Chưa làm → Hoàn thành, trong mỗi nhóm hạn gần trước, chưa đặt hạn xuống cuối
+const sortSt=base();const tk=(id,status,due)=>({id,title:'Sắp '+id,category:'Khác',priority:'normal',due,assignee:'',status,notes:''});
+sortSt.todos=[tk('a','done','2027-01-01'),tk('b','open',''),tk('c','open','2027-03-01'),tk('d','doing','2027-05-01'),tk('e','open','2027-02-01'),tk('f','doing','2027-04-01'),tk('g','done','2026-12-01'),tk('h','lạ','2026-01-01')];
+app=boot(sortSt);app.click('tab',{key:'todo'});
+assert.deepEqual([...app.html().matchAll(/data-action="edit-todo" data-id="([a-z])"/g)].map(m=>m[1]),['f','d','h','e','c','b','g','a']);
+
+// 4c) Thanh tiêu đề chỉ còn ngày cưới: nút thêm đã có trong panel bên dưới ở mọi tab
+for(const [key,action] of [['schedule','new-schedule'],['todo','new-todo'],['budget','new-budget'],['guests','bulk-guests']]){
+  app=boot(base({weddingDate:'2027-07-09'}));app.click('tab',{key});h=app.html();
+  const head=h.slice(h.indexOf('class="head-actions"'),h.indexOf('</section>',h.indexOf('class="head-actions"')));
+  assert.match(head,/date-pill/);assert.doesNotMatch(head,/data-action=/,key);
+  assert.ok(h.includes(`data-action="${action}"`),key+': vẫn còn nút thêm trong panel');
+}
+
 // 5) To-do: nút Đang làm và thứ tự Đang làm / Hoàn thành / Sửa / Xóa
 const pst=base();pst.todos=[{id:'t1',title:'Việc một',category:'Khác',priority:'normal',due:'',assignee:'',status:'open',notes:''}];
 app=boot(pst);app.click('tab',{key:'todo'});
