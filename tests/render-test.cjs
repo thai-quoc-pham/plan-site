@@ -11,7 +11,7 @@ function boot(saved,extra={},opts={}){
   const doc={querySelector:s=>els[s]??=mk(),querySelectorAll:()=>[],addEventListener:(t,f)=>{(handlers[t]??=[]).push(f)},createElement:()=>mk(),head:mk(),body:mk(),documentElement:mk()};
   Object.assign(win,{window:win,document:doc,localStorage:ls,location:win.location,history:win.history,console,Intl,Date,JSON,Math,crypto:require('node:crypto').webcrypto,setTimeout:()=>0,clearTimeout(){},Object,Array,String,Number,Map,Set,Error,Promise,URL,Blob:class{},CSS:{escape:s=>s},FormData:opts.FormData||class{},TextEncoder,TextDecoder,navigator:opts.navigator||{},...(opts.fetch?{fetch:opts.fetch}:{}),requestAnimationFrame:f=>f()});
   vm.createContext(win);
-  for(const f of ['sheet-config.js','sheet-schema.js','sheet-sync.js','stats.js','charts.js','xlsx.js','backups.js','app.js']){
+  for(const f of ['sheet-config.js','sheet-schema.js','sheet-sync.js','stats.js','seating.js','charts.js','xlsx.js','backups.js','app.js']){
     if(f==='sheet-schema.js'&&opts.webAppUrl!==undefined)win.SHEET_CONFIG.webAppUrl=opts.webAppUrl;
     vm.runInContext(fs.readFileSync(path.join(root,f),'utf8'),win,{filename:f});
   }
@@ -373,6 +373,63 @@ assert.deepEqual(ops(app).map(o=>o.id),['t1']);
     app.click('complete-todo',{id:'t1'});
     assert.ok(toasts.some(t=>/bộ nhớ trình duyệt đã đầy/.test(t)),toasts.join(' | '));
     assert.deepEqual(JSON.parse(app.store[BKEY]).map(b=>b.reason),['r2'],'không giúp được thì giữ lại bản sao');
+  }
+  // Xếp bàn: quản lý danh sách bàn
+  {
+    const FormData=class{constructor(form){this.form=form}entries(){return Object.entries(this.form.__data)}};
+    const saved=a=>JSON.parse(a.store[KEY]);
+    const mk=(tables,guests)=>{const s=base();s.guestGroups=[{id:'g1',name:'Nhà trai',guests}];if(tables)s.tables=tables;return s};
+    const gu=(id,table,x={})=>({id,name:'K'+id,rsvp:'yes',plus:0,phone:'',table,invited:false,checkedCount:0,note:'',...x});
+    const tb=(id,code,x={})=>({id,code,capacity:'',side:'chung',location:'',note:'',...x});
+    // Trạng thái cũ không có tables/seatRules
+    app=boot(base(),{},{FormData});app.click('tab',{key:'guests'});app.click('guest-mode',{mode:'tables'});
+    assert.deepEqual(saved(app).tables,[]);assert.deepEqual(saved(app).seatRules,[]);
+    assert.match(app.html(),/data-action="new-table"/);assert.match(app.html(),/data-action="tables-bulk"/);
+    // Thêm: trùng mã (Bàn 1 ~ 1) thì báo lỗi; mã mới thêm với mặc định
+    app=boot(mk([tb('t1','1')],[]),{},{FormData});app.click('new-table');assert.match(app.modal(),/name="code"/);assert.match(app.modal(),/data-action="note-tag"/);assert.match(app.modal(),/aria-pressed="false"/);
+    app.submit('table','',{code:'Bàn 1',capacity:'',side:'chung',location:'',note:''});
+    assert.match(app.toast(),/Mã bàn đã có/);assert.match(app.toast(),/error/);await tick();assert.equal(saved(app).tables.length,1);
+    app.submit('table','',{code:'  ',capacity:'',side:'chung',location:'',note:''});await tick();assert.equal(saved(app).tables.length,1);
+    app.submit('table','',{code:'VIP1',capacity:'',side:'chung',location:'',note:''});await tick();
+    assert.deepEqual(saved(app).tables.map(t=>[t.code,t.capacity,t.side]),[['1','','chung'],['VIP1','','chung']]);
+    app.click('new-table');app.submit('table','',{code:'B',capacity:'8.7',side:'trai',location:'',note:''});await tick();assert.equal(saved(app).tables[2].capacity,8);
+    app.submit('table','',{code:'C',capacity:'0',side:'trai',location:'',note:''});await tick();assert.equal(saved(app).tables.length,3);
+    // Sửa mã: khách đổi theo (kể cả '01'), không mất khách
+    app=boot(mk([tb('t1','1'),tb('t2','2')],[gu('a','1'),gu('b','01'),gu('c','Bàn 1'),gu('d','2'),gu('e','')]),{},{FormData});
+    app.click('edit-table',{id:'t1'});assert.match(app.modal(),/name="code" type="text" value="1"/);
+    app.submit('table','t1',{code:'A1',capacity:'',side:'chung',location:'',note:''});await tick();
+    assert.deepEqual(saved(app).guestGroups[0].guests.map(p=>p.table),['A1','A1','A1','2','']);assert.equal(saved(app).tables[0].code,'A1');
+    app.submit('table','t1',{code:'2',capacity:'',side:'chung',location:'',note:''});await tick();assert.equal(saved(app).tables[0].code,'A1','đổi sang mã đã có bị chặn');
+    app.submit('table','t1',{code:'a1',capacity:'',side:'chung',location:'',note:''});await tick();assert.equal(saved(app).tables[0].code,'a1','đổi hoa thường của chính nó thì được');
+    // Xóa bàn
+    app=boot(mk([tb('t1','1'),tb('t2','2')],[gu('a','1'),gu('b','01'),gu('c','1',{plus:2}),gu('d','2')]),{},{FormData});
+    let asked='';app.win.confirm=m=>{asked=m;return false};app.click('delete-table',{id:'t1'});
+    assert.equal(saved(app).tables.length,2);assert.match(asked,/3 khách/);assert.match(asked,/Chưa xếp/);
+    app.win.confirm=m=>{asked=m;return true};app.click('delete-table',{id:'t1'});
+    assert.deepEqual(saved(app).tables.map(t=>t.id),['t2']);assert.deepEqual(saved(app).guestGroups[0].guests.map(p=>p.table),['','','','2']);
+    // Thêm nhiều bàn
+    app=boot(mk([tb('t1','1'),tb('t2','2')],[]),{},{FormData});app.click('tables-bulk');assert.match(app.modal(),/name="count"/);assert.match(app.modal(),/name="capacity"/);
+    app.submit('tables-bulk','',{count:'3',capacity:'12'});await tick();
+    assert.deepEqual(saved(app).tables.map(t=>t.code),['1','2','3','4','5']);assert.equal(saved(app).tables[4].capacity,12);assert.equal(saved(app).tables[4].side,'chung');
+    app.submit('tables-bulk','',{count:'0',capacity:''});await tick();assert.equal(saved(app).tables.length,5);
+    app.submit('tables-bulk','',{count:'51',capacity:''});await tick();assert.equal(saved(app).tables.length,5);
+    // Tạo từ mã đang dùng
+    const used=mk([],[gu('a','2'),gu('b','01'),gu('c','VIP'),gu('d','vip'),gu('e','Bàn 2'),gu('f','',{}),gu('g','10',{rsvp:'no'}),gu('h','Alpha')]);
+    app=boot(used,{},{FormData});app.click('tab',{key:'guests'});app.click('guest-mode',{mode:'tables'});assert.match(app.html(),/data-action="tables-from-codes"/);
+    app.click('tables-from-codes');assert.deepEqual(saved(app).tables.map(t=>t.code),['01','2','10','Alpha','VIP']);
+    app.click('tables-from-codes');assert.equal(saved(app).tables.length,5,'đã có bàn thì không chạy lại');
+    assert.doesNotMatch(app.html(),/data-action="tables-from-codes"/);
+    // Khai báo mã chưa có
+    app=boot(mk([tb('t1','1')],[gu('a','VIP'),gu('b','Vip')]),{},{FormData});app.click('tab',{key:'guests'});app.click('guest-mode',{mode:'tables'});
+    assert.match(app.html(),/data-action="declare-table" data-key="vip"/);
+    app.click('declare-table',{key:'vip'});assert.deepEqual(saved(app).tables.map(t=>t.code),['1','VIP']);
+    app.click('declare-table',{key:'vip'});assert.equal(saved(app).tables.length,2);
+    // Đổi chỗ
+    app=boot(mk([tb('t1','1'),tb('t2','2'),tb('t3','3')],[]),{},{FormData});
+    app.click('move-table',{id:'t1',dir:'1'});assert.deepEqual(saved(app).tables.map(t=>t.id),['t2','t1','t3']);
+    app.click('move-table',{id:'t2',dir:'-1'});assert.deepEqual(saved(app).tables.map(t=>t.id),['t2','t1','t3'],'đầu danh sách không đi lên nữa');
+    // Nút nhãn trong form khách
+    app=boot(mk([],[gu('a','1')]),{},{FormData});app.click('edit-guest',{group:'g1',id:'a'});assert.match(app.modal(),/data-action="note-tag" data-tag="chay"/);
   }
   console.log('PASS: dựng giao diện ngày cưới trống, ngân sách, khách mời, nút hoàn thành To-do, nhớ tab khi tải lại, nhiều tab, bản sao trên máy, cảnh báo rời trang, đồng bộ theo lệnh ID');
 })().catch(err=>{console.error(err);process.exit(1)});

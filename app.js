@@ -8,6 +8,7 @@ const KEY='wedding-planner-local-v1', CURRENT_VERSION=2;
 const Stats=window.WeddingStats,Charts=window.WeddingCharts;
 const $=(s,root=document)=>root.querySelector(s);
 const $$=(s,root=document)=>Array.from(root.querySelectorAll(s));
+const Seat=window.WeddingSeating;
 const id=()=>('id-'+(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2)));
 const e=v=>String(v==null?'':v).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const val=(v,f='')=>(v==null?f:String(v));
@@ -159,17 +160,19 @@ function todoTemplate(d,includeExtended=false){
  ];
  return (includeExtended?[...reference,...rows]:reference).map(([category,title,days,priority,assignee,notes])=>({id:id(),title,category,priority,due:d?incDate(d,-days):'',assignee,status:'open',notes,origin:includeExtended&&rows.some(r=>r[1]===title)?'extra':'reference'}));
 }
-const defaultState=()=>{const meta={bride:'Dâu',groom:'Rể',weddingDate:'',venue:'',tableSize:10,budgetTarget:''};return{version:CURRENT_VERSION,meta,schedule:scheduleTemplate(meta.weddingDate),todos:todoTemplate(meta.weddingDate),budget:[],guestGroups:initialGroups.map(name=>({id:id(),name,guests:[]}))}};
+const defaultState=()=>{const meta={bride:'Dâu',groom:'Rể',weddingDate:'',venue:'',tableSize:10,budgetTarget:''};return{version:CURRENT_VERSION,meta,schedule:scheduleTemplate(meta.weddingDate),todos:todoTemplate(meta.weddingDate),budget:[],guestGroups:initialGroups.map(name=>({id:id(),name,guests:[]})),tables:[],seatRules:[]}};
 function normalizeState(o){
  if(!o||typeof o!=='object')throw Error('Tệp dữ liệu không hợp lệ.');
  const meta={bride:'Dâu',groom:'Rể',weddingDate:'',venue:'',tableSize:10,budgetTarget:'',...(o.meta||{})};
  const isOld=(Number(o.version)||1)<2;
- const x={version:CURRENT_VERSION,meta,schedule:Array.isArray(o.schedule)?o.schedule:[],todos:Array.isArray(o.todos)?o.todos:[],budget:Array.isArray(o.budget)?o.budget:[],guestGroups:Array.isArray(o.guestGroups)?o.guestGroups:initialGroups.map(name=>({id:id(),name,guests:[]}))};
+ const x={version:CURRENT_VERSION,meta,schedule:Array.isArray(o.schedule)?o.schedule:[],todos:Array.isArray(o.todos)?o.todos:[],budget:Array.isArray(o.budget)?o.budget:[],guestGroups:Array.isArray(o.guestGroups)?o.guestGroups:initialGroups.map(name=>({id:id(),name,guests:[]})),tables:Array.isArray(o.tables)?o.tables:[],seatRules:Array.isArray(o.seatRules)?o.seatRules:[]};
  if(isOld&&x.schedule.length===0)x.schedule=scheduleTemplate(meta.weddingDate);
  if(isOld&&x.todos.length===0)x.todos=todoTemplate(meta.weddingDate);
  x.guestGroups=x.guestGroups.map(g=>({id:g.id||id(),name:String(g.name||'Nhóm mới'),guests:Array.isArray(g.guests)?g.guests.map(p=>({...p,id:p.id||id()})):[]}));
  x.schedule=x.schedule.map(i=>({...i,id:i.id||id(),tasks:Array.isArray(i.tasks)?i.tasks.map(t=>typeof t==='string'?{id:id(),title:t,done:false}:{...t,id:t.id||id()}):[]}));
  x.todos=x.todos.map(i=>({...i,id:i.id||id()}));x.budget=x.budget.map(i=>({...i,id:i.id||id()}));
+ x.tables=x.tables.filter(t=>t&&typeof t==='object').map(t=>{const cap=t.capacity===''||t.capacity==null||typeof t.capacity==='boolean'?NaN:Number(t.capacity);return{...t,id:t.id||id(),code:String(t.code??''),capacity:Number.isFinite(cap)&&cap>=1?Math.floor(cap):'',side:['trai','gai','chung'].includes(t.side)?t.side:'chung',location:String(t.location??''),note:String(t.note??'')}});
+ x.seatRules=x.seatRules.filter(r=>r&&typeof r==='object').map(r=>({...r,id:r.id||id()}));
  x.meta.tableSize=Math.max(1,Math.floor(num(x.meta.tableSize)||10));return x;
 }
 let localUnreadable=false;
@@ -352,11 +355,27 @@ function renderGuests(){
  <div class="group-wrap">${state.guestGroups.map(guestGroupHtml).join('')||empty('search','Không tìm thấy khách mời','Hãy thử bộ lọc khác.','new-group','Tạo nhóm')}${btn('+ Thêm nhóm khách mời','new-group','add-group')}</div>`:renderTableSeating()}
  </div>`;
 }
+/* Gom khách theo tableKey; bàn đã khai báo (theo thứ tự danh sách) trước, mã chưa khai báo sau, "Chưa xếp" cuối. */
+function seatingCards(){
+ const people=flatGuests().filter(p=>p.rsvp!=='no'),map=new Map(),order=[];
+ const slot=(key,code,table)=>{if(!map.has(key)){map.set(key,{key,code,table,items:[]});order.push(key)}return map.get(key)};
+ state.tables.forEach(t=>{const k=Seat.tableKey(t.code);if(k&&!map.has(k))slot(k,t.code,t)});
+ const loose=[];
+ for(const p of people){const k=Seat.tableKey(p.table);if(!k){loose.push(p);continue}slot(k,String(p.table).trim(),null).items.push(p)}
+ const declared=order.filter(k=>map.get(k).table),rest=order.filter(k=>!map.get(k).table).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+ return{cards:[...declared,...rest].map(k=>map.get(k)),loose};
+}
 function renderTableSeating(){
- const guests=flatGuests().filter(p=>p.rsvp!=='no'),tableGroups=Object.groupBy?Object.groupBy(guests,p=>p.table||'Chưa xếp bàn'):guests.reduce((a,p)=>((a[p.table||'Chưa xếp bàn']??=[]).push(p),a),{});
- return `<div class="panel-toolbar"><span class="small-text">Sức chứa mỗi bàn: <b>${state.meta.tableSize} người</b> · Dùng “Sửa khách” để gán số bàn</span><div class="toolbar-space"></div>${btn(ico('settings')+' Sửa số người/mâm','settings','btn small')}${btn(ico('arrowDown')+' Xuất sơ đồ bàn CSV','export-tables-csv','btn small')}</div>
+ const {cards,loose}=seatingCards(),used=flatGuests().some(p=>Seat.tableKey(p.table));
+ const size=t=>t&&t.capacity!==''?t.capacity:state.meta.tableSize;
+ const card=c=>{const count=c.items.reduce((s,p)=>s+party(p),0),cap=size(c.table),label=e(Seat.tableLabel(c.code));
+  const tools=c.table?`${btn(ico('edit'),'edit-table','icon-btn small',`data-id="${e(c.table.id)}" title="Sửa ${label}" aria-label="Sửa ${label}"`)}${btn(ico('up'),'move-table','icon-btn small',`data-id="${e(c.table.id)}" data-dir="-1" title="Đưa ${label} lên" aria-label="Đưa ${label} lên"`)}${btn(ico('down'),'move-table','icon-btn small',`data-id="${e(c.table.id)}" data-dir="1" title="Đưa ${label} xuống" aria-label="Đưa ${label} xuống"`)}${btn(ico('trash'),'delete-table','icon-btn small',`data-id="${e(c.table.id)}" title="Xóa ${label}" aria-label="Xóa ${label}"`)}`:btn('Thêm vào danh sách bàn','declare-table','btn small',`data-key="${e(c.key)}"`);
+  return `<section class="panel sidebox"><div style="display:flex;justify-content:space-between;gap:6px;align-items:center"><h3>${label}</h3><span class="status ${count>cap?'red':'neutral'}">${count} người / ${cap}</span></div><div class="progress"><span style="width:${Math.min(count/cap*100,100)}%"></span></div><ul class="list-plain">${c.items.map(p=>`<li><span>${e(p.name)}</span><span>+${Math.max(0,party(p)-1)} · ${e(RSVP[p.rsvp]||'Chưa phản hồi')}</span></li>`).join('')}</ul><div class="toolbar">${tools}</div></section>`};
+ const looseCard=loose.length?`<section class="panel sidebox"><div style="display:flex;justify-content:space-between;gap:6px;align-items:center"><h3>Chưa xếp bàn</h3><span class="status neutral">${loose.reduce((s,p)=>s+party(p),0)} người</span></div><ul class="list-plain">${loose.map(p=>`<li><span>${e(p.name)}</span><span>+${Math.max(0,party(p)-1)} · ${e(RSVP[p.rsvp]||'Chưa phản hồi')}</span></li>`).join('')}</ul></section>`:'';
+ const usedCount=new Set(flatGuests().map(p=>Seat.tableKey(p.table)).filter(Boolean)).size;
+ return `<div class="panel-toolbar"><span class="small-text">Sức chứa mặc định mỗi bàn: <b>${state.meta.tableSize} người</b> · Dùng “Sửa khách” để gán số bàn</span><div class="toolbar-space"></div>${btn(ico('plus')+' Thêm bàn','new-table','btn primary small')}${btn(ico('table')+' Thêm nhiều bàn','tables-bulk','btn small')}${!state.tables.length&&used?btn('Tạo danh sách bàn từ '+usedCount+' mã đang dùng','tables-from-codes','btn small'):''}${btn(ico('settings')+' Sửa số người/mâm','settings','btn small')}${btn(ico('arrowDown')+' Xuất sơ đồ bàn CSV','export-tables-csv','btn small')}</div>
  <div class="panel-body"><div class="notice" style="margin-bottom:18px">${ico('info')}Bản local mở đầy đủ tính năng xếp bàn, không yêu cầu nâng cấp Premium. Tình trạng xác nhận và số người đi cùng được tính khi xếp chỗ.</div>
- ${guests.length?`<div class="budget-insights">${Object.entries(tableGroups).sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true})).map(([table,items])=>{const count=items.reduce((s,p)=>s+party(p),0);return `<section class="panel sidebox"><div style="display:flex;justify-content:space-between;gap:6px;align-items:center"><h3>${table==='Chưa xếp bàn'?'Chưa xếp bàn':'Bàn '+e(table)}</h3><span class="status ${count>state.meta.tableSize&&table!=='Chưa xếp bàn'?'red':'neutral'}">${count} người${table==='Chưa xếp bàn'?'':' / '+state.meta.tableSize}</span></div><div class="progress"><span style="width:${Math.min(count/state.meta.tableSize*100,100)}%"></span></div><ul class="list-plain">${items.map(p=>`<li><span>${e(p.name)}</span><span>+${Math.max(0,party(p)-1)} · ${e(RSVP[p.rsvp]||'Chưa phản hồi')}</span></li>`).join('')}</ul></section>`}).join('')}</div>`:empty('table','Chưa có khách để xếp bàn','Thêm khách mời ở tab Danh sách khách, sau đó gán số bàn trong thông tin khách.','','')}
+ ${cards.length||loose.length?`<div class="budget-insights">${cards.map(card).join('')}${looseCard}</div>`:empty('table','Chưa có bàn hay khách để xếp','Thêm bàn ở đây hoặc thêm khách mời ở tab Danh sách khách, sau đó gán số bàn trong thông tin khách.','','')}
  </div>`;
 }
 /* ---------------- Biểu mẫu và modal ---------------- */
@@ -370,6 +389,8 @@ const sel=(name,label,value,opts,wide=false)=>`<div class="field-wrap ${wide?'wi
 /* max: chỉ ô ghi vào một ô Sheet; ô mỗi dòng thành một dòng Sheet (danh sách khách, việc cần làm) truyền 0. */
 const txt=(name,label,value='',placeholder='',max=5000)=>`<div class="field-wrap wide"><label class="label" for="f-${e(name)}">${e(label)}</label><textarea id="f-${e(name)}" class="field" name="${e(name)}" rows="4" ${max?`maxlength="${max}"`:''} placeholder="${e(placeholder)}">${e(value)}</textarea></div>`;
 const phoneLinks=phone=>{const d=String(phone||'').replace(/\D/g,'');if(d.length<8)return e(phone||'');return `${e(phone)}<span class="guest-links"><a href="tel:${d}" aria-label="Gọi ${e(phone)}">Gọi</a><a href="https://zalo.me/${d}" target="_blank" rel="noopener noreferrer" aria-label="Nhắn Zalo ${e(phone)}">Zalo</a></span>`};
+const tagButtons=note=>`<div class="field-wrap wide"><div class="small-text" id="tag-row-label">Gắn nhãn nhanh vào ghi chú</div><div class="toolbar" role="group" aria-labelledby="tag-row-label">${Object.entries(Seat.TAGS).map(([k,l])=>btn(e(l),'note-tag','btn small',`data-tag="${k}" aria-pressed="${!!Seat.parseTags(note)[k]}"`)).join('')}</div></div>`;
+const syncTagButtons=()=>{const ta=$('#editor-form [name="note"]');if(!ta)return;const tags=Seat.parseTags(ta.value);document.querySelectorAll('#editor-form [data-action="note-tag"]').forEach(b=>b.setAttribute('aria-pressed',String(!!tags[b.dataset.tag])))};
 const groupOptions=()=>state.guestGroups.map(g=>[g.id,g.name]);
 function showModal(title,subtitle,fields,formType,editId='',large=false,submitLabel='Lưu thay đổi'){
  modal={formType,editId};$('#modal-root').innerHTML=`<div class="modal-backdrop" data-action="backdrop"><div role="dialog" aria-modal="true" aria-label="${e(title)}" class="modal ${large?'large':''}"><div class="modal-header"><div><h2>${e(title)}</h2><p>${e(subtitle||'')}</p></div><button type="button" class="modal-close" data-action="close-modal" aria-label="Đóng">×</button></div><form id="editor-form" data-form="${e(formType)}" data-id="${e(editId)}"><div class="modal-body"><div class="form-grid">${fields}</div></div><div class="modal-footer">${btn('Hủy','close-modal','btn')}${formType==='settings'?btn(ico('arrowDown')+' Sao lưu JSON','export-json','btn') : ''}<button type="submit" class="btn primary">${ico('check')} ${e(submitLabel)}</button></div></form></div></div>`;
@@ -398,9 +419,22 @@ function findGuest(groupId,guestId){const group=state.guestGroups.find(g=>g.id==
 function openGuest(groupId,guestId){
  const {guest}=findGuest(groupId,guestId);const x=guest||{name:'',phone:'',plus:0,rsvp:'pending',checkedCount:0,invited:false,table:'',note:''};
  showModal(guest?'Chỉnh sửa khách mời':'Thêm khách mời','Tổng số người = khách chính + số người đi cùng. Có thể chọn nhóm khác để chuyển khách.',
- inp('name','Họ tên khách mời',x.name,'text',{required:true,wide:true})+sel('groupId','Nhóm khách',groupId,groupOptions())+inp('phone','Số điện thoại',x.phone,'tel')+inp('plus','Số người đi cùng',x.plus,'number',{min:0,step:1})+sel('rsvp','Xác nhận tham dự',x.rsvp,Object.entries(RSVP))+inp('checkedCount','Số người đã đến thực tế',x.checkedCount,'number',{min:0,step:1,help:'Có thể nhỏ hơn số đã xác nhận.'})+inp('table','Số bàn / mã bàn',x.table,'text',{placeholder:'VD: 1, 2, VIP1'})+sel('invited','Đã gửi thiệp',x.invited?'yes':'no',[['no','Chưa gửi'],['yes','Đã gửi']])+txt('note','Ghi chú',x.note,'VD: Ăn chay, trẻ em, tên người đi cùng...'),
+ inp('name','Họ tên khách mời',x.name,'text',{required:true,wide:true})+sel('groupId','Nhóm khách',groupId,groupOptions())+inp('phone','Số điện thoại',x.phone,'tel')+inp('plus','Số người đi cùng',x.plus,'number',{min:0,step:1})+sel('rsvp','Xác nhận tham dự',x.rsvp,Object.entries(RSVP))+inp('checkedCount','Số người đã đến thực tế',x.checkedCount,'number',{min:0,step:1,help:'Có thể nhỏ hơn số đã xác nhận.'})+inp('table','Số bàn / mã bàn',x.table,'text',{placeholder:'VD: 1, 2, VIP1'})+sel('invited','Đã gửi thiệp',x.invited?'yes':'no',[['no','Chưa gửi'],['yes','Đã gửi']])+txt('note','Ghi chú',x.note,'VD: Ăn chay, trẻ em, tên người đi cùng...')+tagButtons(x.note),
  'guest',(groupId||'')+'|'+(guestId||''));
 }
+function openTable(id0){
+ const x=findById(state.tables,id0)||{code:'',capacity:'',side:'chung',location:'',note:''};
+ showModal(id0?'Sửa bàn':'Thêm bàn','Đổi mã bàn sẽ đổi luôn mã bàn của các khách đang ngồi ở đó.',
+ inp('code','Mã bàn',x.code,'text',{required:true,placeholder:'VD: 1, 2, VIP1'})+inp('capacity','Sức chứa (người)',x.capacity,'number',{min:1,step:1,help:`Để trống = theo cài đặt ${state.meta.tableSize} người/bàn.`})+sel('side','Phía',x.side,[['chung','Chung'],['trai','Nhà trai'],['gai','Nhà gái']])+inp('location','Vị trí',x.location,'text',{placeholder:'VD: Gần sân khấu'})+txt('note','Ghi chú',x.note,'VD: Bàn gia đình, ưu tiên khách lớn tuổi...')+tagButtons(x.note),
+ 'table',id0||'');
+}
+function openTablesBulk(){
+ showModal('Thêm nhiều bàn','Mã bàn mới là các số tiếp theo sau số lớn nhất đang có.',inp('count','Số bàn cần thêm','5','number',{required:true,min:1,max:50,step:1})+inp('capacity','Sức chứa mỗi bàn (người)','','number',{min:1,step:1,help:`Để trống = theo cài đặt ${state.meta.tableSize} người/bàn.`}),'tables-bulk','',false,'Thêm bàn');
+}
+/* Mã bàn khách đang ghi, theo cách viết đầu tiên gặp (đã cắt khoảng trắng). */
+function usedCodes(){const m=new Map();for(const p of flatGuests()){const raw=String(p.table||'').trim(),k=Seat.tableKey(raw);if(k&&!m.has(k))m.set(k,raw)}return m}
+const tableGuests=key=>flatGuests().filter(p=>Seat.tableKey(p.table)===key);
+const tableCapacity=v=>{if(String(v??'').trim()==='')return'';const n=Math.floor(Number(v));if(!Number.isFinite(n)||n<1)throw Error('Sức chứa phải từ 1 người trở lên.');return n};
 function openBulkGuests(){
  showModal('Thêm nhiều khách','Dán danh sách: mỗi dòng một khách. Hỗ trợ tên +2, ghi chú.',sel('groupId','Thêm vào nhóm',state.guestGroups[0]?.id||'',groupOptions(),true)+txt('lines','Danh sách tên (mỗi dòng một khách)','','Nguyễn Văn A +2, bạn đại học\nTrần Thị B\nLê Văn C +1, ăn chay',0),'bulk','','', 'Thêm khách');
 }
@@ -491,6 +525,17 @@ async function submitForm(ev){
   }else if(kind==='bulk'){
    const g=state.guestGroups.find(x=>x.id===data.groupId);if(!g)throw Error('Chưa có nhóm khách.');
    const people=data.lines.split(/\r?\n/).map(parseGuestLine).filter(Boolean);if(!people.length)throw Error('Hãy nhập ít nhất một khách.');g.guests.push(...people);toast(`Đã thêm ${people.length} khách vào ${g.name}.`);
+  }else if(kind==='table'){
+   const code=String(data.code||'').trim();if(!code)throw Error('Hãy nhập mã bàn.');
+   const key=Seat.tableKey(code),dup=state.tables.find(t=>t.id!==oldId&&Seat.tableKey(t.code)===key);
+   if(dup){toast(`Mã bàn đã có: ${Seat.tableLabel(dup.code)}.`,true);return}
+   const prev=findById(state.tables,oldId),capacity=tableCapacity(data.capacity);
+   const next={...(prev||{}),id:oldId||id(),code,capacity,side:['trai','gai','chung'].includes(data.side)?data.side:'chung',location:String(data.location||'').trim(),note:data.note||''};
+   if(prev){const oldKey=Seat.tableKey(prev.code);if(oldKey&&prev.code!==code)for(const g of state.guestGroups)for(const p of g.guests)if(Seat.tableKey(p.table)===oldKey)p.table=code;state.tables[state.tables.indexOf(prev)]=next}else state.tables.push(next);
+  }else if(kind==='tables-bulk'){
+   const count=Math.floor(Number(data.count));if(!Number.isFinite(count)||count<1||count>50)throw Error('Số bàn cần thêm từ 1 đến 50.');
+   const capacity=tableCapacity(data.capacity);
+   state.tables.push(...Seat.nextCodes(state.tables,count).map(code=>({id:id(),code,capacity,side:'chung',location:'',note:''})));toast(`Đã thêm ${count} bàn.`);
   }else if(kind==='new-group'){
    state.guestGroups.push({id:id(),name:data.name.trim(),guests:[]});
   }else if(kind==='wedding-info'){
@@ -672,6 +717,19 @@ function handleAction(act,el){
   case 'bulk-guests':if(!state.guestGroups.length){openNewGroup()}else openBulkGuests();break;
   case 'toggle-invited':{const {guest}=findGuest(groupId,targetId);if(guest){guest.invited=!guest.invited;update()}break}
   case 'invite-group':{const g=findById(state.guestGroups,targetId);if(g){const todo=g.guests.filter(p=>!p.invited&&p.rsvp!=='no');if(!todo.length){toast('Cả nhóm đã được đánh dấu gửi thiệp.');break}if(!window.confirm(`Đánh dấu ${todo.length} khách trong “${g.name}” là đã gửi thiệp?`))break;todo.forEach(p=>p.invited=true);update();toast(`Đã đánh dấu ${todo.length} khách đã gửi thiệp.`)}break}
+  case 'new-table':openTable();break;
+  case 'edit-table':openTable(targetId);break;
+  case 'tables-bulk':openTablesBulk();break;
+  case 'delete-table':{const t=findById(state.tables,targetId);if(!t)break;const key=Seat.tableKey(t.code),seated=key?tableGuests(key):[],people=seated.reduce((s,p)=>s+party(p),0);
+   if(!window.confirm(`Xóa ${Seat.tableLabel(t.code)}? ${seated.length} khách (${people} người) đang ngồi bàn này sẽ về “Chưa xếp”. Khách không bị xóa.`))break;
+   if(key)for(const g of state.guestGroups)for(const p of g.guests)if(Seat.tableKey(p.table)===key)p.table='';
+   state.tables=state.tables.filter(x=>x.id!==targetId);update();break;}
+  case 'move-table':{const idx=state.tables.findIndex(t=>t.id===targetId),next=idx+Number(el.dataset.dir);if(idx>=0&&next>=0&&next<state.tables.length){[state.tables[idx],state.tables[next]]=[state.tables[next],state.tables[idx]];update()}break;}
+  case 'tables-from-codes':{if(state.tables.length)break;const codes=[...usedCodes()].map(([key,code])=>({key,code})),isNum=c=>/^\d+$/.test(c.key);
+   const sorted=[...codes.filter(isNum).sort((a,b)=>Number(a.key)-Number(b.key)),...codes.filter(c=>!isNum(c)).sort((a,b)=>a.key.localeCompare(b.key))];
+   if(!sorted.length)break;state.tables.push(...sorted.map(c=>({id:id(),code:c.code,capacity:'',side:'chung',location:'',note:''})));update();toast(`Đã tạo ${sorted.length} bàn từ mã đang dùng.`);break;}
+  case 'declare-table':{const key=el.dataset.key,code=usedCodes().get(key);if(!code||state.tables.some(t=>Seat.tableKey(t.code)===key))break;state.tables.push({id:id(),code,capacity:'',side:'chung',location:'',note:''});update();break;}
+  case 'note-tag':{const ta=$('#editor-form [name="note"]');if(!ta)break;ta.value=Seat.toggleTag(ta.value,el.dataset.tag);syncTagButtons();ta.focus();break;}
   case 'guest-mode':view.guestMode=el.dataset.mode;render();break;
   case 'seed-schedule':seedSchedule();break;
   case 'seed-todo':seedTodo();break;
@@ -702,7 +760,7 @@ document.addEventListener('change',ev=>{
  if(t.dataset.action==='rename-group'){const g=findById(state.guestGroups,t.dataset.id);if(g&&t.value.trim()){g.name=t.value.trim();update()}return}
 });
 document.addEventListener('input',ev=>{
- const t=ev.target;if(t.dataset.filter&&t.type==='search'){const pos=t.selectionStart;view[t.dataset.filter]=t.value;render();restoreFocus(t,t.dataset.filter,pos)}
+ const t=ev.target;if(t.name==='note'&&modal)syncTagButtons();if(t.dataset.filter&&t.type==='search'){const pos=t.selectionStart;view[t.dataset.filter]=t.value;render();restoreFocus(t,t.dataset.filter,pos)}
 });
 document.addEventListener('keydown',ev=>{
  if(ev.key==='Escape'&&modal){closeModal();return}
