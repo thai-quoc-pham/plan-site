@@ -72,6 +72,28 @@ assert.doesNotMatch(list,/Trần B/);assert.doesNotMatch(list,/Lê C/);assert.ma
 app.change('guestInvite','all');app.change('guestSort','name');assert.match(app.html(),/Võ D/);
 app.click('invite-group',{id:'g1'});assert.ok(JSON.parse(app.store['wedding-planner-local-v1']).guestGroups[0].guests.filter(x=>x.rsvp!=='no').every(x=>x.invited));
 app=boot(base());app.click('tab',{key:'guests'});assert.doesNotMatch(app.html(),/Cơ cấu xác nhận/);
+// 3b) Thêm khách nhanh bằng Enter: bộ gõ tiếng Việt có thể báo Enter hai lần (lúc chốt chữ và Enter thật)
+{
+  const qg=base();qg.guestGroups=[{id:'g1',name:'Nhà trai',guests:[]},{id:'g2',name:'Nhà gái',guests:[]}];
+  app=boot(qg);app.click('tab',{key:'guests'});
+  const guestsOf=g=>JSON.parse(app.store['wedding-planner-local-v1']).guestGroups.find(x=>x.id===g).guests;
+  const type=(g,value)=>{app.win.document.querySelector(`input[data-action="quick-guest"][data-group="${g}"]`).value=value};
+  const enter=(g,ev={})=>app.fireDoc('keydown',{key:'Enter',keyCode:13,isComposing:false,preventDefault(){},target:{dataset:{action:'quick-guest',group:g}},...ev});
+  type('g1','Lan');enter('g1',{isComposing:true,keyCode:229});
+  assert.equal(guestsOf('g1').length,0,'Enter lúc bộ gõ đang ghép chữ không thêm khách');
+  enter('g1',{keyCode:229});
+  assert.equal(guestsOf('g1').length,0,'Enter mang mã 229 của bộ gõ (Safari) không thêm khách');
+  enter('g1');enter('g1');
+  assert.equal(guestsOf('g1').length,1,'Enter báo hai lần liền nhau với cùng tên chỉ thêm 1 khách');
+  assert.equal(guestsOf('g1')[0].name,'Lan');assert.equal(guestsOf('g1')[0].plus,0,'chỉ nhập tên: đi 1 mình');
+  type('g1','Lan');app.click('quick-guest-button',{group:'g1'});
+  assert.equal(guestsOf('g1').length,1,'bấm nút Enter ↵ ngay sau Enter cùng tên không thêm trùng');
+  type('g1','Minh Anh +2');enter('g1');
+  assert.deepEqual(guestsOf('g1').map(p=>[p.name,p.plus]),[['Lan',0],['Minh Anh',2]],'tên khác vẫn thêm được ngay');
+  type('g2','Lan');enter('g2');
+  assert.equal(guestsOf('g2').length,1,'cùng tên ở nhóm khác vẫn thêm được');
+  assert.match(app.html(),/Lan/);
+}
 // 4) To-do: nút hoàn thành / hoàn tác thay cho nhân bản
 const tst=base();tst.todos=[{id:'t1',title:'Việc một',category:'Khác',priority:'normal',due:'',assignee:'',status:'doing',notes:''}];
 app=boot(tst);app.click('tab',{key:'todo'});h=app.html();
