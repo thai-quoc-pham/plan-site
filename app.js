@@ -725,7 +725,7 @@ window.addEventListener('storage',ev=>{
  let next;try{next=normalizeState(JSON.parse(ev.newValue))}catch{return}
  state=next;previousRows=SheetSchema.rowsFor(state);render();
 });
-window.addEventListener('beforeunload',ev=>{if(syncRole==='leader'&&sheetStore.configured()&&sheetStore.pendingCount()){ev.preventDefault();ev.returnValue=''}});
+window.addEventListener('beforeunload',ev=>{if(syncRole==='leader'&&sheetStore.configured()&&sheetStore.sendableCount()){ev.preventDefault();ev.returnValue=''}});
 window.addEventListener('pagehide',()=>{if(syncRole==='leader')sheetStore.flushOnExit()});
 /* Có mạng lại hoặc quay lại trang: đã tải Sheet thì gửi ngay hàng đợi; lần tải đầu thất bại thì tải lại. */
 const resumeSync=()=>{if(syncRole!=='leader')return;if(sheetStore.connected)sheetStore.retryNow();else if(sheetStore.configured())startSheet()};
