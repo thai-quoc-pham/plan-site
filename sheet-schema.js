@@ -111,10 +111,19 @@
       if (op.type === 'update' && prev.type === 'add') {
         const row = [...prev.row];
         for (const [column, value] of Object.entries(op.fields)) { const at = dataColumns[op.tab].indexOf(column); if (at > 0) row[at] = value; }
-        out[index] = {...prev, row};
+        // Đổi dòng cha: dòng cha mới có thể vừa được thêm sau, nên lệnh thêm dòng con phải đứng sau nó.
+        if (parents[op.tab] && dataColumns[op.tab][1] in op.fields) { out.splice(index, 1); out.push({...prev, row}); }
+        else out[index] = {...prev, row};
       } else if (op.type === 'update') out[index] = {...prev, fields: {...prev.fields, ...op.fields}};
-      else if (prev.type === 'add') out.splice(index, 1);          // thêm rồi xóa khi chưa gửi: bỏ cả hai
-      else { out.splice(index, 1); out.push({...op}); }            // sửa rồi xóa: chỉ còn lệnh xóa
+      else if (prev.type === 'add') {                              // thêm rồi xóa khi chưa gửi: bỏ cả hai
+        out.splice(index, 1);
+        // Dòng con thêm vào dòng cha này (chưa gửi) cũng bỏ, kèm các lệnh sửa chưa gửi của chúng.
+        const child = children[op.tab];
+        if (child) {
+          const gone = new Set(out.filter(x => x.tab === child && x.type === 'add' && !x.sent && str(x.row[1]) === op.id).map(x => x.id));
+          for (let i = out.length - 1; i >= 0; i--) if (out[i].tab === child && gone.has(out[i].id) && !out[i].sent) out.splice(i, 1);
+        }
+      } else { out.splice(index, 1); out.push({...op}); }          // sửa rồi xóa: chỉ còn lệnh xóa
     }
     return out;
   }

@@ -8,7 +8,7 @@
   const config = root.SHEET_CONFIG;
   const OPS_KEY = 'wedding-planner-sheet-ops-v1', OLD_KEY = 'wedding-planner-sheet-pending-v1';
   const TIMEOUT_MS = 45000, RETRY_DELAYS = [2000, 5000, 15000, 30000, 60000];
-  const MAX_BATCH = 200, MAX_BODY = 500000, MAX_EXIT_BODY = 60000;
+  const MAX_BATCH = 200, MAX_DELETES = 50, MAX_BODY = 500000, MAX_EXIT_BODY = 60000;   // MAX_DELETES: giới hạn của Code.gs
   const REDEPLOY = 'Cần triển khai lại Apps Script (dán Code.gs mới, chọn Phiên bản mới) để website ghi theo từng dòng.';
   const endpoint = () => String(config.webAppUrl || '').trim();
   const pad = n => String(n).padStart(2, '0');
@@ -120,12 +120,11 @@
     // Đánh dấu lệnh đã gửi: lệnh đó có thể đã lên Sheet dù không nhận được phản hồi, nên không gộp lệnh sau vào nó.
     markSent(ids) { writeOps(this.storage, this.ops().map(op => ids.has(op.opId) ? {...op, sent: true} : op)); }
     batch(limit, maxCount) {
-      const list = []; let size = 20;
+      const list = []; let size = 20, deletes = 0;
       for (const op of this.ops()) {
         const length = JSON.stringify(strip(op)).length + 1;
-        if (list.length && (list.length >= maxCount || size + length > limit)) break;
-        if (size + length > limit) break;
-        list.push(strip(op)); size += length;
+        if (list.length >= maxCount || size + length > limit || (op.type === 'delete' && deletes >= MAX_DELETES)) break;
+        list.push(strip(op)); size += length; if (op.type === 'delete') deletes++;
       }
       return list;
     }

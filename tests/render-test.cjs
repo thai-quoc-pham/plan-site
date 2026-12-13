@@ -228,6 +228,10 @@ assert.deepEqual(ops(app).map(o=>o.id),['t1']);
     assert.match(app.toast(),/không được xóa trên Sheet/);
   }
   // Không có dữ liệu máy: chỉ tải Sheet
+  // Không có dữ liệu máy (dữ liệu mẫu) nhưng còn hàng đợi cũ: bỏ hàng đợi, không đẩy dữ liệu mẫu lên Sheet
+  srv=server(remoteState);
+  app=boot(null,{[QKEY]:JSON.stringify({pending:Schema.names,revisions:{},baseline:Object.fromEntries(Schema.names.map(n=>[n,JSON.stringify(sheetRows[n])])),sent:{}})},{webAppUrl:FAKE,fetch:srv.fetch});await tick();
+  assert.equal(srv.posts.length,0,'không gửi dữ liệu mẫu');assert.equal(app.store[QKEY],undefined);assert.deepEqual(srv.rows,sheetRows);
   srv=server(remoteState);app=boot(null,{},{webAppUrl:FAKE,fetch:srv.fetch});await tick();
   assert.equal(srv.posts.length,0);assert.deepEqual(JSON.parse(app.store[KEY]).todos.map(t=>t.id),['r1']);
   // Sửa sau khi tải: gửi đúng một lệnh, Sheet giữ các dòng khác

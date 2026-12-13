@@ -136,6 +136,14 @@ test('9. nhiều lệnh: chia lượt tối đa 200 lệnh',async()=>{
   assert.deepEqual(srv.bodies.map(b=>b.length),[200,200,50]);assert.equal(srv.rows['Công việc'].length,452);
 });
 
+test('9b. một lượt gửi không quá 50 lệnh xóa (giới hạn của Code.gs)',async()=>{
+  const sheet=base();sheet.todos=Array.from({length:60},(_,i)=>todo('d'+i,'Việc '+i));
+  const s=await setup({sheet});
+  for(let i=0;i<60;i++)edit(s,st=>{st.todos.shift()});
+  await s.flush();
+  assert.ok(srv.bodies.every(b=>b.filter(op=>op.type==='delete').length<=50));assert.equal(srv.rows['Công việc'].length,0);assert.deepEqual(queued(),[]);
+});
+
 test('10. ngoại tuyến: không gửi, báo chờ gửi',async()=>{
   const s=await setup();
   edit(s,st=>{st.todos[0].title='X'});

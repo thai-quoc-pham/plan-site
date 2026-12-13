@@ -174,8 +174,8 @@ function normalizeState(o){
 let localUnreadable=false;
 let state=(()=>{try{const v=localStorage.getItem(KEY);return v?normalizeState(JSON.parse(v)):defaultState()}catch(ex){localUnreadable=true;return defaultState()}})();
 const hadLocalData=!!localStorage.getItem(KEY)&&!localUnreadable;
-/* Dữ liệu máy không đọc được (đang là dữ liệu mẫu): bỏ hàng đợi bản cũ, không đổi nó thành lệnh từ dữ liệu mẫu. */
-if(localUnreadable)try{localStorage.removeItem(SheetStore.OLD_KEY)}catch{}
+/* Không có dữ liệu máy đọc được (đang là dữ liệu mẫu): bỏ hàng đợi bản cũ, không đổi nó thành lệnh từ dữ liệu mẫu. */
+if(!hadLocalData)try{localStorage.removeItem(SheetStore.OLD_KEY)}catch{}
 let localChangedSinceBoot=false;
 let view={tab:'schedule',scheduleSearch:'',scheduleDate:'all',todoSearch:'',todoStatus:'all',todoCategory:'all',budgetSearch:'',budgetCategory:'all',budgetStatus:'all',budgetSort:'default',guestSearch:'',guestStatus:'all',guestInvite:'all',guestSort:'default',guestMode:'list',menu:false};
 /* Nhớ tab đang xem (qua các lần mở web) và vị trí cuộn (khi tải lại trong cùng thẻ trình duyệt). */
@@ -212,7 +212,8 @@ const update=(sync=true,{allowDelete=true}={})=>{
  const rows=SheetSchema.rowsFor(state);let list=sync?SheetSchema.diffRows(previousRows,rows,{allowDelete}):[];previousRows=rows;
  if(list.length)localChangedSinceBoot=true;
  // Lưới an toàn: không thao tác nào trên giao diện xóa nhiều dòng một lúc; nếu có thì giữ nguyên Sheet.
- const blocked=list.filter(o=>o.type==='delete').length>MAX_DELETES_PER_ACTION;
+ // Không đếm Checklist: sửa danh sách việc của một sự kiện có thể xóa nhiều dòng cùng lúc một cách hợp lệ.
+ const blocked=list.filter(o=>o.type==='delete'&&o.tab!=='Checklist').length>MAX_DELETES_PER_ACTION;
  if(blocked)list=list.filter(o=>o.type!=='delete');
  persist();render();queueOps(list);
  if(blocked)toast('Không gửi lệnh xóa nhiều dòng cùng lúc lên Google Sheets; các dòng đó vẫn còn trên Sheet.',true);

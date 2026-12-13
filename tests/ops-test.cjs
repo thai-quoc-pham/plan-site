@@ -97,3 +97,20 @@ test('vòng diff → apply cho lại đúng dữ liệu sau khi sửa',()=>{
   const {rows}=applyOps(rowsFor(base()),diff(base(),after));
   assert.deepEqual(JSON.parse(JSON.stringify(stateFromRows(rows,base()))),JSON.parse(JSON.stringify(after)));
 });
+
+test('compactOps: chuyển dòng con vừa thêm sang dòng cha vừa thêm → lệnh con đứng sau lệnh cha',()=>{
+  const ops=[{opId:'a',type:'add',tab:'Khách mời',id:'p9',row:['p9','g1','X','',0,'pending',0,'',false,'']},
+    {opId:'b',type:'add',tab:'Nhóm khách',id:'g5',row:['g5','Mới',3]},
+    {opId:'c',type:'update',tab:'Khách mời',id:'p9',fields:{'ID nhóm':'g5'}}];
+  const out=compactOps(ops);
+  assert.deepEqual(out.map(o=>o.type+':'+o.id),['add:g5','add:p9']);assert.equal(out[1].row[1],'g5');
+  const {results}=applyOps(rowsFor(base()),out);assert.ok(results.every(r=>r.status==='ok'));
+});
+
+test('compactOps: bỏ dòng cha chưa gửi thì bỏ luôn lệnh chưa gửi của dòng con',()=>{
+  const ops=[{opId:'a',type:'add',tab:'Nhóm khách',id:'g5',row:['g5','Mới',3]},
+    {opId:'b',type:'add',tab:'Khách mời',id:'p9',row:['p9','g5','X','',0,'pending',0,'',false,'']},
+    {opId:'c',type:'update',tab:'Khách mời',id:'p9',fields:{'Họ tên':'Y'}},
+    {opId:'d',type:'delete',tab:'Nhóm khách',id:'g5'}];
+  assert.deepEqual(compactOps(ops),[]);
+});
