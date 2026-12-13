@@ -9,7 +9,7 @@ function boot(saved,extra={},opts={}){
   const ls={getItem:k=>store[k]??null,setItem:(k,v)=>{writes.push(k);store[k]=v},removeItem:k=>{delete store[k]}};
   const win={SHEET_CONFIG:{webAppUrl:''},localStorage:ls,addEventListener:(t,f)=>{(winHandlers[t]??=[]).push(f)},location:{hash:'',pathname:'/',search:''},history:{replaceState(){}},confirm:()=>true,prompt:()=>null,scrollTo(){}};
   const doc={querySelector:s=>els[s]??=mk(),querySelectorAll:()=>[],addEventListener:(t,f)=>{(handlers[t]??=[]).push(f)},createElement:()=>mk(),head:mk(),body:mk(),documentElement:mk()};
-  Object.assign(win,{window:win,document:doc,localStorage:ls,location:win.location,history:win.history,console,Intl,Date,JSON,Math,crypto:require('node:crypto').webcrypto,setTimeout:()=>0,clearTimeout(){},Object,Array,String,Number,Map,Set,Error,Promise,URL,Blob:class{},CSS:{escape:s=>s},FormData:class{},TextEncoder,TextDecoder,navigator:opts.navigator||{},...(opts.fetch?{fetch:opts.fetch}:{}),requestAnimationFrame:f=>f()});
+  Object.assign(win,{window:win,document:doc,localStorage:ls,location:win.location,history:win.history,console,Intl,Date,JSON,Math,crypto:require('node:crypto').webcrypto,setTimeout:()=>0,clearTimeout(){},Object,Array,String,Number,Map,Set,Error,Promise,URL,Blob:class{},CSS:{escape:s=>s},FormData:opts.FormData||class{},TextEncoder,TextDecoder,navigator:opts.navigator||{},...(opts.fetch?{fetch:opts.fetch}:{}),requestAnimationFrame:f=>f()});
   vm.createContext(win);
   for(const f of ['sheet-config.js','sheet-schema.js','sheet-sync.js','stats.js','charts.js','xlsx.js','backups.js','app.js']){
     if(f==='sheet-schema.js'&&opts.webAppUrl!==undefined)win.SHEET_CONFIG.webAppUrl=opts.webAppUrl;
@@ -18,6 +18,7 @@ function boot(saved,extra={},opts={}){
   return {html:()=>els['#app'].innerHTML,modal:()=>els['#modal-root'].innerHTML,toast:()=>els['#toast-root'].innerHTML,store,writes,win,
     fire:(type,ev={})=>{for(const h of winHandlers[type]||[])h(ev)},fireDoc:(type,ev={})=>{for(const h of handlers[type]||[])h(ev)},has:type=>!!winHandlers[type]?.length,
     change:(filter,value)=>{for(const h of handlers.change)h({target:{matches:q=>q==='[data-filter]',dataset:{filter},value}})},
+    submit:(form,id,data)=>{for(const h of handlers.submit)h({preventDefault(){},target:{id:'editor-form',dataset:{form,id},__data:data}})},
     click:(action,dataset={})=>{const el={dataset:{action,...dataset},type:'button'};for(const h of handlers.click)h({target:{closest:()=>el,matches:()=>false}})}};
 }
 const base=extra=>({version:2,meta:{bride:'A',groom:'B',weddingDate:'',venue:'',tableSize:4,budgetTarget:'',...extra},schedule:[],todos:[],budget:[],guestGroups:[]});
@@ -299,6 +300,28 @@ assert.deepEqual(ops(app).map(o=>o.id),['t1']);
     const saved=JSON.parse(app.store['wedding-planner-backups-v1']||'[]');
     assert.match(saved[0]?.reason||'',/từ chối/,'lưu bản sao trước khi bỏ thay đổi bị từ chối');assert.equal(saved[0].state.todos[0].status,'done');
     assert.ok(toasts.some(t=>/bị Google Sheets từ chối/.test(t)),toasts.join(' | '));
+  }
+  // Form sửa: giữ cột không có trên form và giá trị lạ từ Sheet; lưu mà không đổi gì thì không sinh lệnh
+  {
+    const FormData=class{constructor(form){this.form=form}entries(){return Object.entries(this.form.__data)}};
+    const st=base();st.todos=[{...mkTodo('t1','Việc gốc'),origin:'reference',category:'Tài chính',priority:'gấp',due:'20/03/2027'}];
+    st.schedule=[{id:'e1',date:'2027-03-16',start:'7h30',end:'14h',title:'Lễ',kind:'Lễ nhà thờ',venue:'',owner:'',status:'hoãn',notes:'',major:false,tasks:[]}];
+    app=boot(st,{},{FormData});
+    app.click('edit-todo',{id:'t1'});let m=app.modal();
+    assert.match(m,/<option value="Tài chính" selected>/);assert.match(m,/<option value="gấp" selected>/);
+    assert.match(m,/name="due" type="text" value="20\/03\/2027"/);
+    assert.match(m,/name="title" type="text" value="Việc gốc"[^>]*maxlength="500"/);assert.match(m,/<textarea[^>]*name="notes"[^>]*maxlength="5000"/);
+    const shown={title:'Việc gốc',category:'Tài chính',priority:'gấp',due:'20/03/2027',assignee:'',status:'open',notes:''};
+    app.submit('todo','t1',shown);await tick();
+    assert.deepEqual(ops(app),[],'lưu mà không đổi gì: không có lệnh');
+    assert.equal(JSON.parse(app.store[KEY]).todos[0].origin,'reference','giữ cột Nguồn');
+    app.click('edit-todo',{id:'t1'});app.submit('todo','t1',{...shown,title:'Đổi tên'});await tick();
+    assert.deepEqual(ops(app).map(o=>[o.type,o.id,o.fields]),[['update','t1',{'Công việc':'Đổi tên'}]],'chỉ gửi ô đã đổi');
+    app.click('edit-schedule',{id:'e1'});m=app.modal();
+    assert.match(m,/name="start" type="text" value="7h30"/);assert.match(m,/name="end" type="text" value="14h"/);
+    assert.match(m,/<option value="Lễ nhà thờ" selected>/);assert.match(m,/<option value="hoãn" selected>/);
+    app=boot(base(),{},{FormData});app.click('new-todo');
+    assert.match(app.modal(),/name="due" type="date" value=""/,'ô ngày trống vẫn là ô chọn ngày');
   }
   // Bộ nhớ đầy khi lưu: bỏ bớt bản sao cũ nhất rồi lưu lại; bỏ hết vẫn không vừa thì báo như cũ
   {
