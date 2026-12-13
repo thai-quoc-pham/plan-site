@@ -325,7 +325,7 @@ function guestGroupHtml(g,ss){
  if(view.guestSort==='name')matches.sort((a,b)=>String(a.name).localeCompare(String(b.name),'vi'));
  if((q||view.guestStatus!=='all'||view.guestInvite!=='all')&&matches.length===0&&!g.name.toLocaleLowerCase('vi').includes(q))return '';
  return `<div class="guest-group" data-group="${e(g.id)}"><div class="group-head"><span class="drag-handle" draggable="true" title="Kéo để đổi thứ tự; cũng có thể dùng mũi tên">⋮⋮</span><div class="group-main"><input class="field inline" data-action="rename-group" data-id="${e(g.id)}" aria-label="Tên nhóm" value="${e(g.name)}"/><div class="group-sub">${g.guests.length} khách · ${total} dự kiến</div></div><div class="group-tools">${btn(ico('up'),'move-group','icon-btn small',`data-id="${e(g.id)}" data-dir="-1" title="Dịch nhóm lên" aria-label="Đưa nhóm lên"`)}${btn(ico('down'),'move-group','icon-btn small',`data-id="${e(g.id)}" data-dir="1" title="Dịch nhóm xuống" aria-label="Đưa nhóm xuống"`)}${btn(ico('mail'),'invite-group','icon-btn small',`data-id="${e(g.id)}" title="Đánh dấu cả nhóm đã gửi thiệp" aria-label="Đánh dấu cả nhóm đã gửi thiệp"`)}${btn(ico('trash'),'delete-group','icon-btn small danger',`data-id="${e(g.id)}" title="Xóa nhóm" aria-label="Xóa nhóm"`)}</div></div>
- ${matches.length?`<div class="guest-col-label"><span>Khách mời</span><span>Xác nhận</span><span>Số người</span><span>Bàn</span><span>Thao tác</span></div><div class="guest-list">${matches.map(p=>`<div class="guest-row"><div><div class="guest-name">${e(p.name)}</div><div class="guest-second">${p.phone?phoneLinks(p.phone):'Chưa có SĐT'}${p.note?' · '+e(p.note):''}</div></div><select class="field" data-action="rsvp-change" data-id="${e(p.id)}" data-group="${e(g.id)}" aria-label="Xác nhận ${e(p.name)}">${escOpt(Object.entries(RSVP),p.rsvp||'pending')}</select><span class="nowrap">${party(p)} người</span><div class="guest-table"><select class="field" data-action="seat-change" data-group="${e(g.id)}" data-id="${e(p.id)}" aria-label="Bàn của ${e(p.name)}">${escOpt(seatOptions(ss,p.table),String(p.table??'').trim())}</select></div><div class="guest-acts">${btn(ico('mail'),'toggle-invited','icon-btn small',`data-id="${e(p.id)}" data-group="${e(g.id)}" aria-pressed="${p.invited?'true':'false'}" title="${p.invited?'Đã gửi thiệp (bấm để bỏ)':'Đánh dấu đã gửi thiệp'}" aria-label="Đã gửi thiệp cho ${e(p.name)}"`)}${btn(ico('checkCircle'),'checkin-guest','icon-btn small',`data-id="${e(p.id)}" data-group="${e(g.id)}" aria-pressed="${checked(p)?'true':'false'}" title="${checked(p)?'Đã đến (bấm để hủy điểm danh)':'Điểm danh'}" aria-label="Điểm danh ${e(p.name)}"`)}${btn(ico('edit'),'edit-guest','icon-btn small',`data-id="${e(p.id)}" data-group="${e(g.id)}" title="Xem / sửa" aria-label="Sửa khách"`)}${btn(ico('trash'),'delete-guest','icon-btn small danger',`data-id="${e(p.id)}" data-group="${e(g.id)}" title="Xóa khách" aria-label="Xóa khách"`)}</div></div>`).join('')}</div>`:''}
+ ${matches.length?`<div class="guest-col-label"><span>Khách mời</span><span>Xác nhận</span><span>Số người</span><span>Bàn</span><span>Thao tác</span></div><div class="guest-list">${matches.map(p=>`<div class="guest-row"><div><div class="guest-name">${e(p.name)}</div><div class="guest-second">${p.phone?phoneLinks(p.phone):'Chưa có SĐT'}${p.note?' · '+e(p.note):''}</div></div><select class="field" data-action="rsvp-change" data-id="${e(p.id)}" data-group="${e(g.id)}" aria-label="Xác nhận ${e(p.name)}">${escOpt(Object.entries(RSVP),p.rsvp||'pending')}</select><span class="nowrap">${party(p)} người</span><div class="guest-table"><select class="field" data-action="seat-change" data-group="${e(g.id)}" data-id="${e(p.id)}" data-seat-lazy aria-label="Bàn của ${e(p.name)}">${escOpt(seatOptions(ss,p.table,true),String(p.table??'').trim())}</select></div><div class="guest-acts">${btn(ico('mail'),'toggle-invited','icon-btn small',`data-id="${e(p.id)}" data-group="${e(g.id)}" aria-pressed="${p.invited?'true':'false'}" title="${p.invited?'Đã gửi thiệp (bấm để bỏ)':'Đánh dấu đã gửi thiệp'}" aria-label="Đã gửi thiệp cho ${e(p.name)}"`)}${btn(ico('checkCircle'),'checkin-guest','icon-btn small',`data-id="${e(p.id)}" data-group="${e(g.id)}" aria-pressed="${checked(p)?'true':'false'}" title="${checked(p)?'Đã đến (bấm để hủy điểm danh)':'Điểm danh'}" aria-label="Điểm danh ${e(p.name)}"`)}${btn(ico('edit'),'edit-guest','icon-btn small',`data-id="${e(p.id)}" data-group="${e(g.id)}" title="Xem / sửa" aria-label="Sửa khách"`)}${btn(ico('trash'),'delete-guest','icon-btn small danger',`data-id="${e(p.id)}" data-group="${e(g.id)}" title="Xóa khách" aria-label="Xóa khách"`)}</div></div>`).join('')}</div>`:''}
  <div class="quick-add"><input class="field" data-action="quick-guest" data-group="${e(g.id)}" placeholder="Nhập tên khách, ví dụ: Minh Anh +2, bạn đại học" aria-label="Thêm khách nhanh vào ${e(g.name)}"/>${btn('Enter ↵','quick-guest-button','btn small',`data-group="${e(g.id)}"`)}</div><div class="quick-help">Gõ tên rồi Enter để thêm, con trỏ ở lại cho khách tiếp theo. Viết “+2” để tính người đi cùng; sau dấu phẩy là ghi chú.</div></div>`;
 }
 function guestInsights(ss){
@@ -363,11 +363,12 @@ const seatStats=()=>Seat.seatingStats(state.guestGroups,state.tables,{tableSize:
 const seatText=v=>`${v.sure} chắc + ${v.unsure} chưa chắc / ${v.capacity}`;
 const declaredTable=key=>key?state.tables.find(t=>Seat.tableKey(t.code)===key):undefined;
 /* Ô chọn bàn: Chưa xếp, bàn đã khai báo kèm số chỗ còn, và mã chưa khai báo khách đang ghi (nếu có).
- * Bàn cùng mã với khách giữ đúng cách viết của khách, để lưu mà không đổi gì thì không sinh lệnh. */
-function seatOptions(ss,current){
+ * Bàn cùng mã với khách giữ đúng cách viết của khách, để lưu mà không đổi gì thì không sinh lệnh.
+ * onlyCurrent: chỉ Chưa xếp + bàn hiện tại (danh sách khách dựng nhẹ; đủ danh sách điền khi chạm vào ô, xem fillSeatSelect). */
+function seatOptions(ss,current,onlyCurrent=false){
  const raw=String(current??'').trim(),cur=Seat.tableKey(raw),seen=new Set(),opts=[['','Chưa xếp']];
  for(const v of ss.tables){
-  if(!v.declared||!v.key||seen.has(v.key))continue;seen.add(v.key);const free=v.capacity-v.sure-v.unsure;
+  if(!v.declared||!v.key||seen.has(v.key))continue;seen.add(v.key);if(onlyCurrent&&v.key!==cur)continue;const free=v.capacity-v.sure-v.unsure;
   opts.push([v.key===cur?raw:v.code,`${Seat.tableLabel(v.code)} · ${free>0?`còn ${free} chỗ`:free===0?'vừa đủ chỗ':`vượt ${-free} chỗ`}`]);
  }
  if(cur&&!seen.has(cur))opts.push([raw,`${Seat.tableLabel(raw)} · chưa khai báo`]);
@@ -414,6 +415,13 @@ function renderTableSeating(ss){
  return `<div class="panel-toolbar">${btn(ico('plus')+' Thêm bàn','new-table','btn primary small')}${btn(ico('table')+' Thêm nhiều bàn','tables-bulk','btn small')}${!state.tables.length&&used?btn('Tạo danh sách bàn từ '+used+' mã đang dùng','tables-from-codes','btn small'):''}${btn(ico('settings')+' Sửa số người/mâm','settings','btn small')}${btn(ico('arrowDown')+' Xuất sơ đồ bàn CSV','export-tables-csv','btn small')}<div class="toolbar-space"></div><select class="field xs" aria-label="Lọc khách chưa xếp theo nhóm" data-filter="seatGroup">${escOpt(groupOptions(),view.seatGroup,'Tất cả nhóm')}</select><label class="search">${ico('search')}<input type="search" aria-label="Tìm khách chưa xếp theo tên" data-filter="seatSearch" value="${e(view.seatSearch)}" placeholder="Tìm khách chưa xếp..."/></label></div>
  <div class="panel-body seat-body"><p class="seat-summary">Tổng: <b>${ss.sure} chắc + ${ss.unsure} chưa chắc / ${ss.capacity} chỗ</b> · ${ss.tables.length} bàn · mặc định ${state.meta.tableSize} người/bàn.${ss.warnings.length?` <a href="#seat-warnings">${ss.warnings.length} cảnh báo${red?` (${red} cần sửa)`:''}</a>.`:''} Chọn một khách rồi chọn bàn để xếp; trên máy tính có thể kéo thả.</p>
  ${picking}<div class="seat-layout">${loose}<div class="seat-main">${cards}${warns}</div></div></div>`;
+}
+/* Ô Bàn ở danh sách khách chỉ có bàn hiện tại cho nhẹ; điền đủ bàn (cùng nhãn) khi ô nhận tiêu điểm hoặc bị chạm/bấm,
+ * trước khi danh sách mở ra. Xóa cờ data-seat-lazy để không dựng lại cho tới lần render sau. */
+function fillSeatSelect(t){
+ if(t?.dataset?.action!=='seat-change'||!('seatLazy' in t.dataset))return;
+ const {guest}=findGuest(t.dataset.group,t.dataset.id);if(!guest)return;
+ delete t.dataset.seatLazy;t.innerHTML=escOpt(seatOptions(seatStats(),guest.table),String(guest.table??'').trim());
 }
 function focusSeatGuest(groupId,guestId){$(`[data-action="seat-pick"][data-group="${CSS.escape(groupId)}"][data-id="${CSS.escape(guestId)}"]`)?.focus()}
 /* Xếp khách đang chọn (hoặc khách kéo thả) vào bàn theo tableKey; bàn đầy vẫn xếp, kèm cảnh báo. */
@@ -836,6 +844,8 @@ document.addEventListener('keydown',ev=>{
  if(ev.key==='Enter'&&ev.target.dataset.action==='rename-group'){ev.preventDefault();ev.target.blur()}
 });
 document.addEventListener('submit',ev=>{if(ev.target.id==='editor-form')submitForm(ev)});
+document.addEventListener('focusin',ev=>fillSeatSelect(ev.target));
+document.addEventListener('pointerdown',ev=>fillSeatSelect(ev.target),true);
 /* Drag-and-drop nhóm khách, bên cạnh nút lên / xuống có sẵn */
 let dragging=null;
 document.addEventListener('dragstart',ev=>{const h=ev.target.closest('.drag-handle');if(!h)return;dragging=h.closest('.guest-group')?.dataset.group;ev.dataTransfer?.setData('text/plain',dragging||'');ev.dataTransfer&&(ev.dataTransfer.effectAllowed='move')});

@@ -499,11 +499,22 @@ assert.deepEqual(ops(app).map(o=>o.id),['t1']);
     app=boot(seatState(),{},{FormData});app.click('tab',{key:'guests'});h=app.html();
     const selectOf=id=>(h.match(new RegExp(`<select[^>]*data-action="seat-change"[^>]*data-id="${id}"[\\s\\S]*?</select>`))||[''])[0];
     assert.match(selectOf('d'),/data-group="g1"/);assert.match(selectOf('d'),/aria-label="Bàn của Phạm Thu Hà"/);
-    assert.match(selectOf('d'),/<option value="" selected>Chưa xếp<\/option>/);
-    assert.match(selectOf('d'),/<option value="1" >Bàn 1 · còn 5 chỗ<\/option>/);assert.match(selectOf('d'),/Bàn 3 · còn 10 chỗ/);assert.match(selectOf('d'),/Bàn 2 · vượt 1 chỗ/);
-    assert.doesNotMatch(selectOf('d'),/VIP/,'mã chưa khai báo chỉ hiện ở khách đang ngồi đó');
-    assert.match(selectOf('f'),/<option value="VIP" selected>Bàn VIP · chưa khai báo<\/option>/);
-    assert.match(selectOf('b'),/<option value="01" selected>Bàn 1 · còn 5 chỗ<\/option>/,'giữ cách viết của khách để lưu không đổi gì');
+    // Mỗi dòng chỉ dựng Chưa xếp + bàn hiện tại (danh sách 400 khách × 40 bàn không thành 18.000 option);
+    // đủ danh sách bàn được điền khi ô nhận tiêu điểm hoặc bị chạm/bấm.
+    const optionsOf=html=>[...html.matchAll(/<option value="([^"]*)" (selected)?>([^<]*)<\/option>/g)].map(m=>[m[1],m[3],!!m[2]]);
+    assert.match(selectOf('d'),/data-seat-lazy/);
+    assert.deepEqual(optionsOf(selectOf('d')),[['','Chưa xếp',true]],'khách chưa xếp: chỉ có Chưa xếp');
+    assert.deepEqual(optionsOf(selectOf('a')),[['','Chưa xếp',false],['1','Bàn 1 · còn 5 chỗ',true]],'chỉ bàn hiện tại, cùng nhãn như trước');
+    assert.deepEqual(optionsOf(selectOf('f')),[['','Chưa xếp',false],['VIP','Bàn VIP · chưa khai báo',true]]);
+    assert.deepEqual(optionsOf(selectOf('b')),[['','Chưa xếp',false],['01','Bàn 1 · còn 5 chỗ',true]],'giữ cách viết của khách để lưu không đổi gì');
+    const fill=(type,id,group='g1')=>{const t={dataset:{action:'seat-change',seatLazy:'',group,id},innerHTML:'',matches:()=>false};app.fireDoc(type,{target:t});return t};
+    let filled=fill('focusin','d');
+    assert.ok(!('seatLazy' in filled.dataset),'điền xong thì bỏ cờ, lần sau không dựng lại');
+    assert.deepEqual(optionsOf(filled.innerHTML),[['','Chưa xếp',true],['1','Bàn 1 · còn 5 chỗ',false],['2','Bàn 2 · vượt 1 chỗ',false],['3','Bàn 3 · còn 10 chỗ',false]],'mã chưa khai báo chỉ hiện ở khách đang ngồi đó');
+    filled=fill('pointerdown','b');
+    assert.deepEqual(optionsOf(filled.innerHTML).map(o=>o[0]),['','01','2','3']);assert.deepEqual(optionsOf(filled.innerHTML)[1],['01','Bàn 1 · còn 5 chỗ',true]);
+    assert.deepEqual(optionsOf(fill('focusin','f','g2').innerHTML).map(o=>o.slice(0,2)).at(-1),['VIP','Bàn VIP · chưa khai báo']);
+    {const t={dataset:{action:'seat-change',group:'g1',id:'d'},innerHTML:'giữ nguyên'};app.fireDoc('focusin',{target:t});assert.equal(t.innerHTML,'giữ nguyên','đã điền thì không dựng lại')}
     app.fireDoc('change',{target:{matches:()=>false,dataset:{action:'seat-change',group:'g1',id:'d'},value:'3'}});
     assert.equal(guestOf(app,'d').table,'3');
     // Form khách: ô Bàn là ô chọn cùng danh sách, có nút nhãn
