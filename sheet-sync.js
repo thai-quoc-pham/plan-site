@@ -74,7 +74,7 @@
     holdStatus() { if (this.sendableCount() || !this.heldCount()) return false; this.status(HOLD, true); return true; }
     status(message, error = false) { this.error = error ? message : ''; this.onStatus(message, error); }
     configured() { return /^https:\/\/script\.google\.com\/macros\/s\/[^/?#]+\/exec$/.test(endpoint()); }
-    schedule(delay) { root.clearTimeout(this.timer); this.timer = root.setTimeout(() => { this.timer = null; this.flush(); }, delay); }
+    schedule(delay, refresh = false) { root.clearTimeout(this.timer); this.timer = root.setTimeout(() => { this.timer = null; this.flush(refresh); }, delay); }
     // Apps Script trả CORS cho GET và cho redirect của POST text/plain, nên đọc được JSON. Lỗi tạm thời có `transient`.
     async call(method, body) {
       if (!this.configured()) throw Error('Chưa cấu hình URL Apps Script trong sheet-config.js.');
@@ -124,7 +124,8 @@
       this.schedule(450);
       this.status(`Chưa đồng bộ: ${count} thay đổi`);
     }
-    retryNow() { this.failures = 0; this.retryIn = null; return this.flush(); }
+    // Bấm "Thử đồng bộ lại", có mạng lại hay mở lại tab: nếu chỉ còn lệnh bị giữ thì tải lại Sheet trước (xem flush).
+    retryNow() { this.failures = 0; this.retryIn = null; return this.flush(true); }
     discardPending() { writeOps(this.storage, []); this.status(this.connected ? '✓ Đã bỏ các thay đổi chưa gửi' : 'Đã bỏ các thay đổi chưa gửi'); }
     // Đánh dấu lệnh đã gửi: lệnh đó có thể đã lên Sheet dù không nhận được phản hồi, nên không gộp lệnh sau vào nó.
     markSent(ids) { writeOps(this.storage, this.ops().map(op => ids.has(op.opId) ? {...op, sent: true} : op)); }
@@ -138,14 +139,26 @@
       }
       return list;
     }
-    async flush() {
-      if (!this.connected || this.busy || !this.sendableCount()) return;
+    // refresh: chỉ còn lệnh bị giữ thì tải lại Sheet (GET) trước khi gửi. remoteTabs chỉ đổi sau GET/POST, nên sau khi
+    // người dùng triển khai Code.gs mới, không tải lại thì lệnh bị giữ không bao giờ được gửi.
+    async flush(refresh = false) {
+      if (!this.connected || this.busy) return;
+      refresh = refresh && !this.sendableCount() && this.heldCount() > 0;
+      if (!refresh && !this.sendableCount()) return;
+      const waiting = () => refresh ? this.pendingCount() : this.sendableCount();
       if (root.navigator?.onLine === false) {
         root.clearTimeout(this.timer); this.timer = null; this.retryIn = null;
-        this.status(`Đang ngoại tuyến · chờ gửi ${this.sendableCount()} thay đổi`); return;
+        this.status(`Đang ngoại tuyến · chờ gửi ${waiting()} thay đổi`); return;
       }
       this.busy = true; root.clearTimeout(this.timer); this.timer = null;
       try {
+        if (refresh) {
+          this.status('Đang tải Google Sheets…');
+          const result = await this.call('GET');
+          if (!result?.ok) throw serverError(result);
+          this.setRemote(result.matrices);
+          this.onRemote?.(this.view(), [], {rejected: 0});
+        }
         // Gửi từng lượt; lệnh thêm vào trong lúc gửi được gửi ở lượt sau.
         for (let list = this.batch(MAX_BODY, MAX_BATCH); list.length; list = this.batch(MAX_BODY, MAX_BATCH)) {
           const ids = new Set(list.map(op => op.opId));
@@ -176,8 +189,8 @@
       } catch (error) {
         if (error?.transient) {
           const delay = RETRY_DELAYS[Math.min(this.failures++, RETRY_DELAYS.length - 1)];
-          this.retryIn = delay; this.schedule(delay);
-          this.status(`Mất kết nối · thử lại sau ${delay / 1000} giây · chờ gửi ${this.sendableCount()} thay đổi`, true);
+          this.retryIn = delay; this.schedule(delay, refresh);
+          this.status(`Mất kết nối · thử lại sau ${delay / 1000} giây · chờ gửi ${waiting()} thay đổi`, true);
         } else { this.retryIn = null; this.status(error?.message || 'Đồng bộ thất bại.', true); }
       } finally { this.busy = false; }
     }

@@ -261,3 +261,25 @@ test('21. hiện số chờ gửi chỉ đếm lệnh gửi được',async()=>{
   s.enqueue([tableOp('b1'),todoOp('t9')]);
   assert.match(last()[0],/Chưa đồng bộ: 1 thay đổi/);
 });
+
+test('22. triển khai lại Code.gs khi chỉ còn lệnh bị giữ: retryNow tải lại Sheet (GET) rồi gửi lệnh, hàng đợi rỗng',async()=>{
+  const s=await setup({before:()=>{srv.oldCodeGs=true;seed([tableOp('b1')])}});
+  assert.deepEqual(last(),[HOLD,true]);assert.equal(srv.posts,0);
+  srv.oldCodeGs=false;   // người dùng dán Code.gs mới và triển khai Phiên bản mới
+  await s.retryNow();
+  assert.equal(srv.gets,1);assert.equal(srv.posts,1);assert.deepEqual(srv.bodies[0].map(op=>op.tab),['Bàn tiệc']);
+  assert.deepEqual(queued(),[]);assert.equal(s.heldCount(),0);assert.ok(remotes.length>=1,'giao diện nhận bản Sheet mới');
+  assert.match(last()[0],/✓ Đã đồng bộ lúc/);assert.equal(last()[1],false);
+});
+
+test('23. chỉ còn lệnh bị giữ, Code.gs vẫn cũ: retryNow tải lại 1 lần, không POST, vẫn báo HOLD; GET lỗi mạng thì hẹn thử lại',async()=>{
+  const s=await setup({before:()=>{srv.oldCodeGs=true;seed([tableOp('b1')])}});
+  await s.retryNow();
+  assert.equal(srv.gets,1);assert.equal(srv.posts,0);assert.deepEqual(last(),[HOLD,true]);assert.equal(queued().length,1);
+  const call0=s.call;let failed=0;s.call=async(m,b)=>{if(m==='GET'&&!failed++)throw netError();return call0(m,b)};
+  await s.retryNow();
+  assert.equal(timerMs(s),2000);assert.match(last()[0],/Mất kết nối · thử lại sau 2 giây · chờ gửi 1 thay đổi/);
+  srv.oldCodeGs=false;
+  const t=timers.get(s.timer);timers.delete(s.timer);t.fn();await new Promise(r=>setTimeout(r,0));await new Promise(r=>setTimeout(r,0));
+  assert.equal(srv.posts,1);assert.deepEqual(queued(),[]);
+});
