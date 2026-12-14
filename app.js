@@ -245,8 +245,16 @@ function saveRestaurantDraft(){
  const list=SheetSchema.diffRows(two(base),two(draft)),deletes=list.filter(o=>o.type==='delete').length;
  if(deletes>MAX_DELETES_PER_ACTION&&!confirm(`Lưu sẽ xóa ${deletes} dòng trên Google Sheets. Tiếp tục?`))return;
  let merged,skipped;
- try{const out=SheetSchema.applyOps(SheetSchema.rowsFor(state),list);skipped=out.results.filter(x=>x.status==='missing'||x.status==='missing-parent').length;merged=normalizeState(SheetSchema.stateFromRows(out.rows,state))}
+ try{const out=SheetSchema.applyOps(SheetSchema.rowsFor(state),list);const byOp=new Map(list.map(o=>[o.opId,o]));
+  // Lệnh chỉ đổi Thứ tự (đánh số lại sau khi xóa) không phải thay đổi người dùng chủ động làm: không báo bỏ qua.
+  skipped=out.results.filter(x=>(x.status==='missing'||x.status==='missing-parent')&&!(byOp.get(x.opId).type==='update'&&Object.keys(byOp.get(x.opId).fields).every(k=>k==='Thứ tự'))).length;merged=normalizeState(SheetSchema.stateFromRows(out.rows,state))}
  catch(ex){toast('Không lưu được dịch vụ nhà hàng: '+(ex.message||'dữ liệu không hợp lệ'),true);return}
+ // Nhà hàng vừa được chốt trong nháp thắng chốt cũ trên Sheet cùng bên (normalizeState chỉ giữ dòng đầu); đã bị xóa trên Sheet thì báo bỏ qua.
+ for(const r of draft.restaurants.filter(x=>x.chosen&&!base.restaurants.find(b=>b.id===x.id)?.chosen)){
+  const m=merged.restaurants.find(x=>x.id===r.id);
+  if(!m){skipped++;continue}
+  merged.restaurants.forEach(x=>{if(x.side===m.side)x.chosen=false});m.chosen=true;
+ }
  state.restaurants=merged.restaurants;state.restaurantServices=merged.restaurantServices;
  rDraft=null;try{localStorage.removeItem(RDRAFT_KEY)}catch{}
  update(true,{maxDeletes:Infinity});
@@ -688,12 +696,12 @@ const restEst=(r,d)=>Rest.estimate(r,d.restaurantServices,state.meta.tableSize);
 function restSvcCard(s,cur){
  const q=Rest.quantity(s,cur,state.meta.tableSize),L=e(s.name||'Dịch vụ chưa đặt tên'),unit=Rest.UNITS[s.unit]||'';
  const qtyWord=s.unit==='goi'?'trọn gói':`${q.toLocaleString('vi-VN')} ${UNIT_WORD[s.unit]}`;
- const qtyBox=s.selected&&s.unit!=='goi'?`<label class="svc-qty">Số lượng <input type="number" class="field xs" min="0" step="any" data-action="svc-qty" data-id="${e(s.id)}" value="${e(s.qty)}" placeholder="${s.unit==='cai'?'1':'theo số bàn'}" aria-label="Số lượng của ${L}"/></label>`:'';
+ const qtyBox=s.selected&&s.unit!=='goi'?`<label class="svc-qty">Số lượng <input type="number" class="field xs" min="0" step="any" data-action="svc-qty" draggable="false" data-id="${e(s.id)}" value="${e(s.qty)}" placeholder="${s.unit==='cai'?'1':'theo số bàn'}" aria-label="Số lượng của ${L}"/></label>`:'';
  const on=s.selected,verb=on?'Bỏ chọn':'Chọn';
  return `<article class="svc-card ${on?'is-chosen':''}" draggable="true" data-svc="${e(s.id)}"><div class="svc-head"><h4>${L}</h4>${s.group?`<span class="tag">${e(s.group)}</span>`:''}</div>
  <p class="svc-price"><b>${s.price===''?'Chưa có giá':currency(s.price)}</b> <span class="fine">${e(unit)}</span></p>
  <p class="svc-line">${e(qtyWord)} · thành tiền <b>${currency(Rest.lineTotal(s,cur,state.meta.tableSize))}</b></p>${s.note?`<p class="fine svc-note">${e(s.note)}</p>`:''}${qtyBox}
- <div class="toolbar svc-tools">${btn((on?ico('undo'):ico('check'))+' '+verb,'svc-toggle',`btn small${on?'':' primary'}`,`data-id="${e(s.id)}" aria-pressed="${on}" aria-label="${verb} ${L}"`)}${btn(ico('edit'),'svc-edit','icon-btn small',`data-id="${e(s.id)}" title="Sửa ${L}" aria-label="Sửa ${L}"`)}${btn(ico('trash'),'svc-delete','icon-btn small danger',`data-id="${e(s.id)}" title="Xóa ${L}" aria-label="Xóa ${L}"`)}</div></article>`;
+ <div class="toolbar svc-tools">${btn((on?ico('undo'):ico('check'))+' '+verb,'svc-toggle',`btn small${on?'':' primary'}`,`data-id="${e(s.id)}" aria-pressed="${on}" aria-label="Chọn dịch vụ ${L}"`)}${btn(ico('edit'),'svc-edit','icon-btn small',`data-id="${e(s.id)}" title="Sửa ${L}" aria-label="Sửa ${L}"`)}${btn(ico('trash'),'svc-delete','icon-btn small danger',`data-id="${e(s.id)}" title="Xóa ${L}" aria-label="Xóa ${L}"`)}</div></article>`;
 }
 const restGrouped=(items,cur)=>{const by=new Map();for(const s of items){const g=s.group||'Khác';(by.get(g)||by.set(g,[]).get(g)).push(s)}return [...by].map(([g,a])=>`<div class="svc-group"><h4 class="svc-group-title">${e(g)} <span class="fine">(${a.length})</span></h4><div class="svc-list">${a.map(s=>restSvcCard(s,cur)).join('')}</div></div>`).join('')};
 function renderRestaurants(){
@@ -909,7 +917,7 @@ function handleAction(act,el){
   case 'settings':openSettings();break;
   case 'restaurant-save':saveRestaurantDraft();break;
   case 'rest-side':{if(!Rest.SIDES[el.dataset.side])break;view.restaurantSide=el.dataset.side;view.restaurantId='';view.restGroup='all';render();$('[data-action="rest-side"][aria-selected="true"]')?.focus();break}
-  case 'rest-view':view.restaurantId=targetId;view.restGroup='all';render();break;
+  case 'rest-view':view.restaurantId=targetId;view.restGroup='all';render();$(`[data-action="rest-view"][data-id="${CSS.escape(targetId)}"]`)?.focus();break;
   case 'rest-new':if(Rest.canAdd(restaurantDraft().restaurants,view.restaurantSide))openRestaurant();else toast(`Đã đủ ${Rest.MAX_PER_SIDE} nhà hàng tham khảo cho ${Rest.SIDES[view.restaurantSide]}.`,true);break;
   case 'rest-edit':openRestaurant(view.restaurantId);break;
   case 'rest-choose':{const r=restaurantDraft().restaurants.find(x=>x.id===view.restaurantId);if(!r)break;editDraft(d=>Rest.choose(d,r.id));toast(r.chosen?'Đã bỏ chốt nhà hàng.':`Đã chốt “${r.name}” cho ${Rest.SIDES[r.side]}.`);$('[data-action="rest-choose"]')?.focus();break}
@@ -919,7 +927,9 @@ function handleAction(act,el){
   case 'svc-edit':openService(view.restaurantId,targetId);break;
   case 'svc-quick':if(view.restaurantId)openServiceQuick(view.restaurantId);break;
   case 'svc-toggle':{const s=restaurantDraft().restaurantServices.find(x=>x.id===targetId);if(s)setSvcSelected(targetId,!s.selected);break}
-  case 'svc-delete':{const s=restaurantDraft().restaurantServices.find(x=>x.id===targetId);if(s&&removePrompt(`dịch vụ "${s.name}" khỏi bản nháp`))editDraft(d=>({...d,restaurantServices:d.restaurantServices.filter(x=>x.id!==targetId)}));break}
+  case 'svc-delete':{const s=restaurantDraft().restaurantServices.find(x=>x.id===targetId);if(s&&removePrompt(`dịch vụ "${s.name}" khỏi bản nháp`)){const ids=$$('[data-svc]').map(c=>c.dataset.svc),i=ids.indexOf(targetId),near=ids[i+1]??ids[i-1];
+   editDraft(d=>({...d,restaurantServices:d.restaurantServices.filter(x=>x.id!==targetId)}));
+   ($(near?`[data-action="svc-toggle"][data-id="${CSS.escape(near)}"]`:'[data-action="svc-new"]')||$('[data-action="svc-new"]'))?.focus()}break}
   case 'restaurant-discard':discardRestaurantDraft();break;
   case 'budget-target':openBudgetTarget();break;
   case 'close-modal':closeModal();break;
@@ -992,7 +1002,8 @@ document.addEventListener('change',ev=>{
  if(t.dataset.action==='seat-change'){const {guest}=findGuest(t.dataset.group,t.dataset.id);if(guest){guest.table=t.value;update();$(`[data-action="seat-change"][data-group="${CSS.escape(t.dataset.group)}"][data-id="${CSS.escape(t.dataset.id)}"]`)?.focus()}return}
  if(t.dataset.action==='rsvp-change'){const {guest}=findGuest(t.dataset.group,t.dataset.id);if(guest){guest.rsvp=t.value;if(t.value==='no')guest.checkedCount=0;update()}return}
  if(t.dataset.action==='svc-qty'){const raw=String(t.value).trim(),n=Number(raw);if(raw!==''&&(!Number.isFinite(n)||n<0)){toast('Số lượng phải là số từ 0 trở lên.',true);render();return}
-  editDraft(d=>{const s=d.restaurantServices.find(x=>x.id===t.dataset.id);if(s)s.qty=raw===''?'':n;return d});$(`[data-action="svc-qty"][data-id="${CSS.escape(t.dataset.id)}"]`)?.focus();return}
+  const act=document.activeElement,keep=act&&act.dataset&&act.dataset.action&&act.dataset.id?`[data-action="${act.dataset.action}"][data-id="${CSS.escape(act.dataset.id)}"]`:'';   // giữ tiêu điểm đúng nơi người dùng đang ở (Tab sang ô khác thì không kéo lại)
+  editDraft(d=>{const s=d.restaurantServices.find(x=>x.id===t.dataset.id);if(s)s.qty=raw===''?'':n;return d});if(keep)$(keep)?.focus();return}
  if(t.dataset.action==='toggle-todo'){handleAction('toggle-todo',t);return}
  if(t.dataset.action==='toggle-schedule-task'){const event=findById(state.schedule,t.dataset.event),task=event?.tasks?.find(x=>x.id===t.dataset.id);if(task){task.done=t.checked;update()}return}
  if(t.dataset.action==='rename-group'){const g=findById(state.guestGroups,t.dataset.id);if(g&&t.value.trim()){g.name=t.value.trim();update()}return}
@@ -1028,7 +1039,7 @@ document.addEventListener('dragend',()=>{seatDrag=null;clearDropMarks()});
 /* Kéo thẻ dịch vụ nhà hàng giữa Bảng giá và Dịch vụ chốt sử dụng: cách phụ, cùng hàm với nút Chọn / Bỏ chọn. */
 let svcDrag=null;
 const svcZone=ev=>svcDrag&&ev.target.closest?.('[data-rest-zone]');
-document.addEventListener('dragstart',ev=>{const c=ev.target.closest?.('[data-svc]');if(!c)return;svcDrag=c.dataset.svc;ev.dataTransfer?.setData('text/plain',svcDrag);ev.dataTransfer&&(ev.dataTransfer.effectAllowed='move')});
+document.addEventListener('dragstart',ev=>{const c=ev.target.closest?.('[data-svc]');if(!c)return;if(ev.target.matches?.('input,select,textarea')){ev.preventDefault();return}svcDrag=c.dataset.svc;ev.dataTransfer?.setData('text/plain',svcDrag);ev.dataTransfer&&(ev.dataTransfer.effectAllowed='move')});
 document.addEventListener('dragover',ev=>{const z=svcZone(ev);if(!z)return;ev.preventDefault();if(!z.classList.contains('drop-ok')){clearDropMarks();z.classList.add('drop-ok')}});
 document.addEventListener('drop',ev=>{const z=svcZone(ev);if(!z)return;ev.preventDefault();const dragged=svcDrag;svcDrag=null;clearDropMarks();setSvcSelected(dragged,z.dataset.restZone==='chosen')});
 document.addEventListener('dragend',()=>{svcDrag=null});
