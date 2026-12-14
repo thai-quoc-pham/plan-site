@@ -14,13 +14,15 @@
     'Khách mời': ['ID', 'ID nhóm', 'Họ tên', 'Số điện thoại', 'Người đi cùng', 'Xác nhận', 'Đã đến', 'Bàn', 'Đã gửi thiệp', 'Ghi chú'],
     'Ngân sách': ['ID', 'Khoản chi', 'Danh mục', 'Dự trù (VND)', 'Thực tế (VND)', 'Đã thanh toán (VND)', 'Nhà cung cấp', 'Hạn', 'Ghi chú'],
     'Bàn tiệc': ['ID', 'Mã bàn', 'Sức chứa', 'Phía', 'Vị trí', 'Ghi chú', 'Thứ tự'],
-    'Ràng buộc chỗ ngồi': ['ID', 'Khách A', 'Khách B', 'Loại']
+    'Ràng buộc chỗ ngồi': ['ID', 'Khách A', 'Khách B', 'Loại'],
+    'Nhà hàng': ['ID', 'Phía', 'Tên nhà hàng', 'Địa chỉ', 'Người liên hệ', 'Số điện thoại', 'Sảnh', 'Số bàn dự kiến', 'VAT (%)', 'Đã chốt', 'Ghi chú', 'Thứ tự'],
+    'Dịch vụ nhà hàng': ['ID', 'ID nhà hàng', 'Tên dịch vụ', 'Nhóm', 'Đơn giá (VND)', 'Đơn vị', 'Số lượng', 'Đã chọn', 'Ghi chú', 'Thứ tự']
   };
   const names = Object.keys(dataColumns);
   // Tab có thể chưa có trên Sheet cũ: thiếu thì coi như rỗng (không báo "Thiếu tab").
-  const optionalTabs = ['Bàn tiệc', 'Ràng buộc chỗ ngồi'];
+  const optionalTabs = ['Bàn tiệc', 'Ràng buộc chỗ ngồi', 'Nhà hàng', 'Dịch vụ nhà hàng'];
   // Tab con → tab cha (cột 1 của tab con là ID dòng ở tab cha).
-  const parents = {'Checklist': 'Lịch trình', 'Khách mời': 'Nhóm khách'};
+  const parents = {'Checklist': 'Lịch trình', 'Khách mời': 'Nhóm khách', 'Dịch vụ nhà hàng': 'Nhà hàng'};
   const columns = Object.fromEntries(names.map(name => [name, ['STT', ...dataColumns[name]]]));
   const str = value => value == null ? '' : String(value);
   // Ô ngày do Google Sheets tự đổi kiểu có thể về dạng ISO ('2027-03-15T17:00:00.000Z'); đưa về YYYY-MM-DD theo giờ máy.
@@ -46,7 +48,9 @@
     'Khách mời': state.guestGroups.flatMap(g => g.guests.map(p => [cell(p.id), cell(g.id), cell(p.name), cell(p.phone), number(p.plus), p.rsvp || 'pending', number(p.checkedCount), cell(p.table), !!p.invited, cell(p.note)])),
     'Ngân sách': state.budget.map(x => [cell(x.id), cell(x.name), cell(x.category), optionalMoney(x.estimate), optionalMoney(x.actual), optionalMoney(x.paid), cell(x.vendor), cell(x.due), cell(x.note)]),
     'Bàn tiệc': (state.tables || []).map((t, i) => [cell(t.id), cell(t.code), cell(t.capacity), cell(t.side), cell(t.location), cell(t.note), i + 1]),
-    'Ràng buộc chỗ ngồi': (state.seatRules || []).map(r => [cell(r.id), cell(r.a), cell(r.b), cell(r.kind)])
+    'Ràng buộc chỗ ngồi': (state.seatRules || []).map(r => [cell(r.id), cell(r.a), cell(r.b), cell(r.kind)]),
+    'Nhà hàng': (state.restaurants || []).map((r, i) => [cell(r.id), cell(r.side), cell(r.name), cell(r.address), cell(r.contact), cell(r.phone), cell(r.hall), cell(r.tables), cell(r.vat), !!r.chosen, cell(r.note), i + 1]),
+    'Dịch vụ nhà hàng': (state.restaurantServices || []).map((x, i) => [cell(x.id), cell(x.restaurantId), cell(x.name), cell(x.group), cell(x.price), cell(x.unit), cell(x.qty), !!x.selected, cell(x.note), i + 1])
   });
   const matrixFor = state => Object.fromEntries(names.map(name => [name, [columns[name], ...rowsFor(state)[name].map((row, index) => [index + 1, ...row])]]));
   function parse(matrices, fallback) {
@@ -78,7 +82,17 @@
     // Bàn tiệc: sức chứa trống hoặc số nguyên ≥ 1 (trống = dùng meta.tableSize); phía lạ → 'chung'; sắp theo Thứ tự.
     const tables = body('Bàn tiệc').map((r, i) => ({id:str(r[0]), code:str(r[1]), capacity:typeof r[2] !== 'boolean' && str(r[2]).trim() !== '' && Number.isFinite(Number(r[2])) && Number(r[2]) >= 1 ? Math.floor(Number(r[2])) : '', side:['trai', 'gai', 'chung'].includes(str(r[3]).trim()) ? str(r[3]).trim() : 'chung', location:str(r[4]), note:str(r[5]), order:number(r[6]) || i + 1})).sort((a, b) => a.order - b.order).map(({order, ...t}) => t);
     const seatRules = body('Ràng buộc chỗ ngồi').map(r => ({id:str(r[0]), a:str(r[1]).trim(), b:str(r[2]).trim(), kind:str(r[3]).trim()})).filter(r => r.a && r.b && r.a !== r.b && ['cung', 'khac'].includes(r.kind));
-    return {version:2, meta, schedule, todos, budget, guestGroups, tables, seatRules};
+    // Nhà hàng: Phía lạ → bỏ dòng; số bàn trống hoặc số nguyên ≥ 0; VAT trống hoặc 0–100; mỗi bên chỉ một dòng Đã chốt (dòng đầu theo Thứ tự).
+    const blankOr = (v, ok) => typeof v !== 'boolean' && str(v).trim() !== '' && Number.isFinite(Number(v)) && ok(Number(v)) ? Number(v) : '';
+    const sides = ['trai', 'gai'], units = ['ban', 'khach', 'goi', 'cai'], chosenSides = new Set();
+    const restaurants = body('Nhà hàng').map((r, i) => ({id:str(r[0]), side:str(r[1]).trim(), name:str(r[2]), address:str(r[3]), contact:str(r[4]), phone:str(r[5]), hall:str(r[6]), tables:blankOr(r[7], n => n >= 0) === '' ? '' : Math.floor(Number(r[7])), vat:blankOr(r[8], n => n >= 0 && n <= 100), chosen:bool(r[9]), note:str(r[10]), order:number(r[11]) || i + 1})).filter(r => sides.includes(r.side)).sort((a, b) => a.order - b.order).map(({order, ...r}) => {
+      if (r.chosen && chosenSides.has(r.side)) r.chosen = false;
+      if (r.chosen) chosenSides.add(r.side);
+      return r;
+    });
+    const known = new Set(restaurants.map(r => r.id));
+    const restaurantServices = body('Dịch vụ nhà hàng').map((r, i) => ({id:str(r[0]), restaurantId:str(r[1]), name:str(r[2]), group:str(r[3]), price:blankOr(r[4], n => n >= 0), unit:units.includes(str(r[5]).trim()) ? str(r[5]).trim() : 'goi', qty:blankOr(r[6], n => n >= 0), selected:bool(r[7]), note:str(r[8]), order:number(r[9]) || i + 1})).filter(x => known.has(x.restaurantId)).sort((a, b) => a.order - b.order).map(({order, ...x}) => x);
+    return {version:2, meta, schedule, todos, budget, guestGroups, tables, seatRules, restaurants, restaurantServices};
   }
   // ---- Lệnh theo ID: mỗi dòng có ID ở cột 0 (tab Cài đặt: cột Khóa); tab con có ID dòng cha ở cột 1. ----
   // {opId, type:'add', tab, id, row} | {opId, type:'update', tab, id, fields:{tên cột: giá trị}} | {opId, type:'delete', tab, id}

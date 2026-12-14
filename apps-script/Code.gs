@@ -1,7 +1,7 @@
   /**
    * Dán vào Extensions → Apps Script của chính file Google Sheets này.
    * Triển khai Web app: Execute as me; Who has access: Anyone.
-   * Endpoint chỉ đọc/ghi chín tab được khai báo, không dùng DriveApp.
+   * Endpoint chỉ đọc/ghi mười một tab được khai báo, không dùng DriveApp.
    */
   const SPREADSHEET_ID = '1s2dMJTbWsNWWQVhfWqozZsfrl6300EFnG5x1euFo7qw';
   const COLUMNS = {
@@ -13,17 +13,19 @@
     'Khách mời': ['ID', 'ID nhóm', 'Họ tên', 'Số điện thoại', 'Người đi cùng', 'Xác nhận', 'Đã đến', 'Bàn', 'Đã gửi thiệp', 'Ghi chú'],
     'Ngân sách': ['ID', 'Khoản chi', 'Danh mục', 'Dự trù (VND)', 'Thực tế (VND)', 'Đã thanh toán (VND)', 'Nhà cung cấp', 'Hạn', 'Ghi chú'],
     'Bàn tiệc': ['ID', 'Mã bàn', 'Sức chứa', 'Phía', 'Vị trí', 'Ghi chú', 'Thứ tự'],
-    'Ràng buộc chỗ ngồi': ['ID', 'Khách A', 'Khách B', 'Loại']
+    'Ràng buộc chỗ ngồi': ['ID', 'Khách A', 'Khách B', 'Loại'],
+    'Nhà hàng': ['ID', 'Phía', 'Tên nhà hàng', 'Địa chỉ', 'Người liên hệ', 'Số điện thoại', 'Sảnh', 'Số bàn dự kiến', 'VAT (%)', 'Đã chốt', 'Ghi chú', 'Thứ tự'],
+    'Dịch vụ nhà hàng': ['ID', 'ID nhà hàng', 'Tên dịch vụ', 'Nhóm', 'Đơn giá (VND)', 'Đơn vị', 'Số lượng', 'Đã chọn', 'Ghi chú', 'Thứ tự']
   };
-  // Hai tab thêm sau: Sheet cũ chưa có (hoặc có mà trống) thì được tự tạo/ghi tiêu đề (không cột STT). Có sẵn mà khác
+  // Bốn tab thêm sau: Sheet cũ chưa có (hoặc có mà trống) thì được tự tạo/ghi tiêu đề (không cột STT). Có sẵn mà khác
   // tiêu đề (vd. tab riêng của người dùng trùng tên) thì coi như chưa có: không đọc, không ghi. Tab khác thiếu vẫn là lỗi.
-  const OPTIONAL = ['Bàn tiệc', 'Ràng buộc chỗ ngồi'];
+  const OPTIONAL = ['Bàn tiệc', 'Ràng buộc chỗ ngồi', 'Nhà hàng', 'Dịch vụ nhà hàng'];
   const foreign_ = name => 'Tab ' + name + ' trên Google Sheets có tiêu đề khác (có thể là tab riêng trùng tên), nên website không ghi vào. Hãy đổi tên tab đó.';
   const NAMES = Object.keys(COLUMNS);
 const HEADERS = Object.fromEntries(NAMES.map(name => [name, ['STT'].concat(COLUMNS[name])]));
-  const BOOLEAN_COLS = {'Lịch trình':11,'Checklist':4,'Khách mời':9};
+  const BOOLEAN_COLS = {'Lịch trình':11,'Checklist':4,'Khách mời':9,'Nhà hàng':10,'Dịch vụ nhà hàng':8};
   // Mọi cột khác được ghi dạng văn bản, để Sheets không đổi "0901234567" thành 901234567 hay tự đổi chuỗi ngày.
-  const NUMBER_COLS = {'Nhóm khách':[3],'Khách mời':[5,7],'Ngân sách':[4,5,6],'Bàn tiệc':[3,7]};
+  const NUMBER_COLS = {'Nhóm khách':[3],'Khách mời':[5,7],'Ngân sách':[4,5,6],'Bàn tiệc':[3,7],'Nhà hàng':[8,9,12],'Dịch vụ nhà hàng':[5,7,10]};
 
   function output_(value, callback) {
     const json = JSON.stringify(value);
@@ -77,7 +79,7 @@ function dataRows_(matrix) {
   return matrix.slice(1).map(row => matrix[0][0] === 'STT' ? row.slice(1) : row);
 }
 
-  // Đọc chín tab, không khóa: người gọi tự giữ khóa.
+  // Đọc mười một tab, không khóa: người gọi tự giữ khóa.
   function read_(book) {
     const matrices = {};
     NAMES.forEach(name => { const matrix = matrix_(book, name); if (matrix) matrices[name] = matrix; });
@@ -101,9 +103,9 @@ function dataRows_(matrix) {
   // ---- Ghi theo lệnh: mỗi lệnh chỉ đụng các dòng có đúng ID, không bao giờ xóa hay ghi lại cả tab. ----
   // {opId, type:'add', tab, id, row} thêm cuối; ID đã có thì không ghi gì, trả 'exists'
   // {opId, type:'update', tab, id, fields:{tên cột: giá trị}} chỉ ghi các ô nêu tên; không có ID thì trả 'missing'
-  // {opId, type:'delete', tab, id} xóa dòng; xóa sự kiện/nhóm thì xóa luôn checklist/khách của nó
-  const PARENTS = {'Checklist':'Lịch trình','Khách mời':'Nhóm khách'};
-  const CHILDREN = {'Lịch trình':'Checklist','Nhóm khách':'Khách mời'};
+  // {opId, type:'delete', tab, id} xóa dòng; xóa sự kiện/nhóm/nhà hàng thì xóa luôn checklist/khách/dịch vụ của nó
+  const PARENTS = {'Checklist':'Lịch trình','Khách mời':'Nhóm khách','Dịch vụ nhà hàng':'Nhà hàng'};
+  const CHILDREN = {'Lịch trình':'Checklist','Nhóm khách':'Khách mời','Nhà hàng':'Dịch vụ nhà hàng'};
   const MAX_OPS = 500, MAX_DELETES = 50, OP_TTL = 21600;   // MAX_DELETES đếm lệnh xóa hợp lệ; opId đã làm được nhớ 6 giờ: gửi lại không làm lần hai
 
   function cell_(value) {

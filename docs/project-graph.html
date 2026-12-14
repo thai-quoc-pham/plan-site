@@ -88,7 +88,7 @@ ol.flow li{margin:8px 0}
 <nav class="tabs" role="tablist" aria-label="Các góc nhìn">
   <button role="tab" id="t-arch" aria-controls="p-arch" aria-selected="true">Kiến trúc</button>
   <button role="tab" id="t-flow" aria-controls="p-flow" aria-selected="false" tabindex="-1">Luồng đồng bộ</button>
-  <button role="tab" id="t-data" aria-controls="p-data" aria-selected="false" tabindex="-1">Dữ liệu 9 tab</button>
+  <button role="tab" id="t-data" aria-controls="p-data" aria-selected="false" tabindex="-1">Dữ liệu 11 tab</button>
   <button role="tab" id="t-act" aria-controls="p-act" aria-selected="false" tabindex="-1">Thao tác UI → hàm</button>
 </nav>
 <main>
@@ -197,6 +197,9 @@ const NODES=[
    ['guestInsights',299,'Thống kê khách mời'],
    ['renderGuests',317,'Tab Khách mời'],
    ['renderTableSeating',326,'Sơ đồ bàn'],
+   ['restaurantDraft / editDraft / saveRestaurantDraft / discardRestaurantDraft',238,'Nháp Nhà hàng trên máy; Lưu = diff(gốc, nháp) → applyOps → update()'],
+   ['renderRestaurants / restView',691,'Tab Nhà hàng: tab con Nhà trai/Nhà gái, thẻ, bảng giá, giá dự kiến'],
+   ['openRestaurant / openService / submitRestaurantForm / setSvcSelected',740,'Form và chọn dịch vụ (chỉ sửa nháp)'],
    ['showModal / closeModal',339,'Modal dùng chung'],
    ['openSchedule / openTodo / openBudget / openGuest',344,'Mở form sửa'],
    ['openSettings',372,'Cài đặt + nút Tải/Ghi Sheets'],
@@ -228,10 +231,15 @@ const NODES=[
   fns:[['TAGS',14,'Nhãn #chay, #xelan, #loidi… trong ghi chú'],['tableKey',18,'Mã so khớp: "Bàn 01" ~ "1"'],['tableLabel',26,'Nhãn hiển thị "Bàn 5"'],
    ['parseTags / toggleTag',29,'Đọc, bật/tắt nhãn trong ghi chú'],['nextCodes',46,'Mã số tiếp theo khi thêm nhiều bàn'],
    ['seatingStats',56,'Thẻ bàn, khách chưa xếp, cảnh báo đỏ/vàng, số bàn còn thiếu']]},
+ {id:'restaurant',file:'restaurant.js',layer:'logic',x:330,y:140,title:'restaurant.js',sub:'window.WeddingRestaurant',
+  role:'Tab Nhà hàng thuần, không đụng DOM: tính giá dự kiến, giới hạn 5 nhà hàng mỗi bên, chốt 1 nhà hàng, nháp.',
+  fns:[['MAX_PER_SIDE / SIDES / UNITS / GROUPS',8,'Hằng số: 5 nhà hàng mỗi bên, đơn vị /bàn /khách trọn gói /cái'],['quantity / lineTotal',18,'Số lượng và thành tiền một dịch vụ (trống → theo số bàn)'],
+   ['estimate',30,'Tạm tính, VAT, tổng, cờ thiếu số bàn'],['canAdd / bySide',39,'Giới hạn 5 mỗi bên'],['choose / setSelected',43,'Chốt 1 nhà hàng mỗi bên, chọn dịch vụ (trả nháp mới)'],
+   ['suggestTables',57,'Gợi ý số bàn theo tab Xếp bàn'],['draftFrom / isDirty / changeCount',62,'Nháp: bản sao, có đổi không, đếm dòng đổi'],['parseQuickLines',78,'Thêm nhanh: Tên; Đơn giá; Đơn vị; Nhóm']]},
  {id:'config',file:'sheet-config.js',layer:'sync',x:620,y:30,title:'sheet-config.js',sub:'window.SHEET_CONFIG',
   role:'spreadsheetId + webAppUrl (/exec). URL công khai: ai có URL đều đọc/sửa được.',fns:[['SHEET_CONFIG',3,'']]},
  {id:'schema',file:'sheet-schema.js',layer:'sync',x:620,y:120,title:'sheet-schema.js',sub:'window.SheetSchema',
-  role:'Sơ đồ 9 tab, chuyển state ↔ ma trận Sheet.',
+  role:'Sơ đồ 11 tab, chuyển state ↔ ma trận Sheet.',
   fns:[['dataColumns / columns',8,'Tên cột; columns thêm STT'],['day',23,'ISO → YYYY-MM-DD'],['rowsFor',36,'state → dòng mỗi tab (ô thiếu → \'\')'],
    ['matrixFor',45,'rowsFor + tiêu đề + STT'],['parse',46,'Ma trận → state, kiểm tra tiêu đề/ID/khóa ngoại'],['diffRows',79,'So hai bản theo ID → lệnh add/update/delete'],
    ['compactOps',106,'Gộp lệnh chưa gửi của cùng dòng'],['applyOps',133,'Áp lệnh như Code.gs'],['stateFromRows',156,'Dòng → state']]},
@@ -243,21 +251,21 @@ const NODES=[
  {id:'gas',file:'apps-script/Code.gs',layer:'ext',x:620,y:400,title:'apps-script/Code.gs',sub:'Web App chạy quyền chủ Sheet',
   role:'Dán vào Apps Script, triển khai Web App "Bất kỳ ai". Sửa xong phải tạo phiên bản triển khai mới.',
   fns:[['COLUMNS / BOOLEAN_COLS / NUMBER_COLS',7,'Phải khớp sheet-schema.js'],['output_',22,'JSON hoặc JSONP'],['matrix_ / value_',48,'Đọc tab, chuẩn hóa ô, bỏ dấu \' trước =' ],
-   ['snapshot_',71,'Đọc 9 tab có khóa'],['doGet',79,'Trả {matrices}'],['cell_',93,'Ô chữ bắt đầu bằng = ghi kèm dấu \''],['validateOp_',107,'Kiểm tra một lệnh (sai → rejected)'],
+   ['snapshot_',71,'Đọc 11 tab có khóa'],['doGet',79,'Trả {matrices}'],['cell_',93,'Ô chữ bắt đầu bằng = ghi kèm dấu \''],['validateOp_',107,'Kiểm tra một lệnh (sai → rejected)'],
    ['locate_',144,'Tìm dòng theo ID, đọc lại ô ID trước khi ghi'],['append_',165,'Thêm cuối, chỉ dùng lại dòng trống, đọc lại dòng đích trước khi ghi'],
    ['apply_',195,'Thêm (ID đã có → exists)/sửa ô/xóa theo ID, xóa cha kèm con'],['doPost',224,'POST {ops}: lỗi cấp yêu cầu, loại lệnh sai, bỏ opId đã làm, ghi, trả {results, matrices}']]},
- {id:'sheet',file:'',layer:'ext',x:620,y:510,title:'Google Sheets',sub:'9 tab dữ liệu',
-  role:'Nguồn dữ liệu chính. Xem tab "Dữ liệu 9 tab".',fns:[]},
+ {id:'sheet',file:'',layer:'ext',x:620,y:510,title:'Google Sheets',sub:'11 tab dữ liệu',
+  role:'Nguồn dữ liệu chính. Xem tab "Dữ liệu 11 tab".',fns:[]},
  {id:'tests',file:'tests/',layer:'test',x:40,y:400,title:'tests/*.cjs',sub:'npm test · node --test',
   role:'Kiểm thử Node, không cần cài gói. CI: .github/workflows/test.yml.',
   fns:[['schema-test.cjs',1,'→ sheet-schema.js'],['store-test.cjs',1,'→ sheet-sync.js (vm, fetch giả)'],['apps-script-test.cjs',1,'→ Code.gs (SpreadsheetApp giả)'],
-   ['stats-test.cjs',1,'→ stats.js'],['seating-test.cjs',1,'→ seating.js'],['charts-test.cjs',1,'→ charts.js'],['xlsx-test.cjs',1,'→ xlsx.js'],['render-test.cjs',1,'→ toàn bộ script với DOM giả']]},
+   ['stats-test.cjs',1,'→ stats.js'],['seating-test.cjs',1,'→ seating.js'],['restaurant-test.cjs',1,'→ restaurant.js'],['charts-test.cjs',1,'→ charts.js'],['xlsx-test.cjs',1,'→ xlsx.js'],['render-test.cjs',1,'→ toàn bộ script với DOM giả']]},
  {id:'ci',file:'.github/workflows/test.yml',layer:'test',x:40,y:510,title:'GitHub Actions',sub:'chạy npm test mỗi lần push',role:'Workflow CI.',fns:[]}
 ];
 const EDGES=[
- ['html','css','nạp'],['html','app','nạp'],['app','stats','tính'],['app','seating','xếp bàn','left'],['app','charts','vẽ','left'],['app','xlsx','xuất/nhập','left'],
+ ['html','css','nạp'],['html','app','nạp'],['app','stats','tính'],['app','seating','xếp bàn','left'],['app','restaurant','giá & nháp','left'],['app','charts','vẽ','left'],['app','xlsx','xuất/nhập','left'],
  ['app','schema','rowsFor/diffRows'],['app','sync','SheetStore'],['sync','schema','parse'],['sync','config','URL'],
- ['sync','gas','GET/POST'],['gas','sheet','đọc/ghi'],['tests','app',''],['tests','stats',''],['tests','seating',''],['tests','charts',''],['tests','xlsx',''],
+ ['sync','gas','GET/POST'],['gas','sheet','đọc/ghi'],['tests','app',''],['tests','stats',''],['tests','seating',''],['tests','restaurant',''],['tests','charts',''],['tests','xlsx',''],
  ['tests','schema',''],['tests','sync',''],['tests','gas',''],['ci','tests','chạy']
 ];
 const W=230,H=62;
@@ -317,7 +325,9 @@ const TABS_DATA=[
  ['Khách mời','ID, ID nhóm, Họ tên, Số điện thoại, Người đi cùng, Xác nhận, Đã đến, Bàn, Đã gửi thiệp, Ghi chú','state.guestGroups[].guests[] · ID nhóm → Nhóm khách.ID · SĐT ghi dạng văn bản'],
  ['Ngân sách','ID, Khoản chi, Danh mục, Dự trù (VND), Thực tế (VND), Đã thanh toán (VND), Nhà cung cấp, Hạn, Ghi chú','state.budget[] · ô tiền trống = chưa có'],
  ['Bàn tiệc','ID, Mã bàn, Sức chứa, Phía, Vị trí, Ghi chú, Thứ tự','state.tables[] · Sức chứa trống = theo số người/mâm · Apps Script tự tạo tab khi chưa có'],
- ['Ràng buộc chỗ ngồi','ID, Khách A, Khách B, Loại','state.seatRules[] · chưa dùng ở giai đoạn 1 · Apps Script tự tạo tab khi chưa có']
+ ['Ràng buộc chỗ ngồi','ID, Khách A, Khách B, Loại','state.seatRules[] · chưa dùng ở giai đoạn 1 · Apps Script tự tạo tab khi chưa có'],
+ ['Nhà hàng','ID, Phía, Tên nhà hàng, Địa chỉ, Người liên hệ, Số điện thoại, Sảnh, Số bàn dự kiến, VAT (%), Đã chốt, Ghi chú, Thứ tự','state.restaurants[] · Phía trai|gai, tối đa 5 mỗi bên · mỗi bên 1 dòng Đã chốt · Apps Script tự tạo tab khi chưa có'],
+ ['Dịch vụ nhà hàng','ID, ID nhà hàng, Tên dịch vụ, Nhóm, Đơn giá (VND), Đơn vị, Số lượng, Đã chọn, Ghi chú, Thứ tự','state.restaurantServices[] · ID nhà hàng → Nhà hàng.ID (xóa cha xóa luôn con) · Đơn vị ban|khach|goi|cai · Apps Script tự tạo tab khi chưa có']
 ];
 document.getElementById('datacards').innerHTML=TABS_DATA.map(([n,c,s])=>`<div class="card" data-search="${esc((n+' '+c+' '+s).toLowerCase())}"><h2>${esc(n)}<span class="note">${c.split(',').length+1} cột</span></h2><p class="note" style="margin:0 0 6px">STT, ${esc(c)}</p><p style="margin:0">${esc(s)}</p></div>`).join('');
 
@@ -341,6 +351,10 @@ const ACTIONS=[
  ['new-table / edit-table / tables-bulk','openTable(id) / openTablesBulk()','Danh sách bàn (state.tables)'],['delete-table / move-table','sửa state.tables → update()','Xóa bàn: khách về Chưa xếp, không xóa khách'],
  ['tables-from-codes / declare-table','thêm bàn từ mã khách đang dùng → update()',''],['note-tag','Seat.toggleTag() trên ô ghi chú','Giữ tiêu điểm trên nút nhãn'],
  ['seat-pick / seat-cancel','view.seatPick → render()','Chọn khách (aria-pressed); Esc bỏ chọn'],['seat-place','seatPlace(key) → update()','Xếp khách đang chọn vào bàn; kéo thả gọi cùng hàm'],
+ ['rest-side / rest-view','view.restaurantSide / restaurantId → render()','Tab con Nhà trai/Nhà gái (mũi tên trái/phải)'],
+ ['rest-new / rest-edit / rest-delete','openRestaurant() / editDraft()','Chỉ sửa nháp; xóa nhà hàng xóa luôn dịch vụ'],['rest-choose','Rest.choose() qua editDraft()','Chốt 1 nhà hàng mỗi bên (aria-pressed)'],
+ ['svc-new / svc-edit / svc-quick / svc-delete','openService() / openServiceQuick() / editDraft()',''],['svc-toggle','setSvcSelected() → editDraft()','Chọn/Bỏ chọn; kéo thả thẻ gọi cùng hàm'],
+ ['restaurant-save / restaurant-discard','saveRestaurantDraft() / discardRestaurantDraft()','Duy nhất chỗ sinh lệnh lên Sheet của tab Nhà hàng'],
  ['seat-clear','seatClear() → update()','Đưa khách về Chưa xếp'],['seat-change (change)','guest.table = giá trị ô chọn → update()','Cột Bàn trong danh sách khách'],['close-modal','closeModal()','']
 ];
 document.querySelector('#acttable tbody').innerHTML=ACTIONS.map(([a,f,n])=>`<tr data-search="${esc((a+' '+f+' '+n).toLowerCase())}"><td class="mono">${esc(a)}</td><td class="mono">${esc(f)}</td><td>${esc(n)}</td></tr>`).join('');

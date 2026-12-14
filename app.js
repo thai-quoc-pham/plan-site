@@ -8,7 +8,7 @@ const KEY='wedding-planner-local-v1', CURRENT_VERSION=2;
 const Stats=window.WeddingStats,Charts=window.WeddingCharts;
 const $=(s,root=document)=>root.querySelector(s);
 const $$=(s,root=document)=>Array.from(root.querySelectorAll(s));
-const Seat=window.WeddingSeating;
+const Seat=window.WeddingSeating,Rest=window.WeddingRestaurant;
 const id=()=>('id-'+(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2)));
 const e=v=>String(v==null?'':v).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const val=(v,f='')=>(v==null?f:String(v));
@@ -57,6 +57,7 @@ people:'<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M17 5a3 3
 listCheck:'<path d="m3 7 2 2 3-4M12 7h9m-18 9 2 2 3-4m4 2h9"/>',
 maximize:'<path d="M3 9V3h6M21 15v6h-6M3 3l7 7M21 21l-7-7"/>',
 undo:'<path d="M3 9V3m0 6h6M3 9a9 9 0 1 1 1.3 7"/>',
+restaurant:'<path d="M7 3v7a2 2 0 0 0 2 2v9M11 3v7a2 2 0 0 1-2 2M17 21V3c-2.2 1.6-3 4.2-3 7.5V13h3"/>',
 star:'<path d="m12 2 3 6 7 .9-5 5 .9 7.1-5.9-3.4-5.9 3.4.9-7.1-5-5L9 8z"/>',
 };
 const ico=(name)=>`<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75">${iconPaths[name]||iconPaths.info}</svg>`;
@@ -160,7 +161,7 @@ function todoTemplate(d,includeExtended=false){
  ];
  return (includeExtended?[...reference,...rows]:reference).map(([category,title,days,priority,assignee,notes])=>({id:id(),title,category,priority,due:d?incDate(d,-days):'',assignee,status:'open',notes,origin:includeExtended&&rows.some(r=>r[1]===title)?'extra':'reference'}));
 }
-const defaultState=()=>{const meta={bride:'Dâu',groom:'Rể',weddingDate:'',venue:'',tableSize:10,budgetTarget:''};return{version:CURRENT_VERSION,meta,schedule:scheduleTemplate(meta.weddingDate),todos:todoTemplate(meta.weddingDate),budget:[],guestGroups:initialGroups.map(name=>({id:id(),name,guests:[]})),tables:[],seatRules:[]}};
+const defaultState=()=>{const meta={bride:'Dâu',groom:'Rể',weddingDate:'',venue:'',tableSize:10,budgetTarget:''};return{version:CURRENT_VERSION,meta,schedule:scheduleTemplate(meta.weddingDate),todos:todoTemplate(meta.weddingDate),budget:[],guestGroups:initialGroups.map(name=>({id:id(),name,guests:[]})),tables:[],seatRules:[],restaurants:[],restaurantServices:[]}};
 function normalizeState(o){
  if(!o||typeof o!=='object')throw Error('Tệp dữ liệu không hợp lệ.');
  const meta={bride:'Dâu',groom:'Rể',weddingDate:'',venue:'',tableSize:10,budgetTarget:'',...(o.meta||{})};
@@ -173,6 +174,12 @@ function normalizeState(o){
  x.todos=x.todos.map(i=>({...i,id:i.id||id()}));x.budget=x.budget.map(i=>({...i,id:i.id||id()}));
  x.tables=x.tables.filter(t=>t&&typeof t==='object').map(t=>{const cap=t.capacity===''||t.capacity==null||typeof t.capacity==='boolean'?NaN:Number(t.capacity);return{...t,id:t.id||id(),code:String(t.code??''),capacity:Number.isFinite(cap)&&cap>=1?Math.floor(cap):'',side:['trai','gai','chung'].includes(t.side)?t.side:'chung',location:String(t.location??''),note:String(t.note??'')}});
  x.seatRules=x.seatRules.filter(r=>r&&typeof r==='object').map(r=>({...r,id:r.id||id()}));
+ // Nhà hàng: giữ nguyên quy tắc của sheet-schema (phía lạ → bỏ, số ≥ 0, VAT 0–100, mỗi bên chỉ một nhà hàng chốt, dịch vụ mồ côi → bỏ).
+ const optNum=(v,max,int)=>{if(v==null||typeof v==='boolean'||String(v).trim()==='')return '';const n=Number(v);return Number.isFinite(n)&&n>=0&&n<=max?(int?Math.floor(n):n):''};
+ const chosenSides=new Set();
+ x.restaurants=(Array.isArray(o.restaurants)?o.restaurants:[]).filter(r=>r&&typeof r==='object'&&Object.hasOwn(Rest.SIDES,r.side)).map(r=>{const chosen=!!r.chosen&&!chosenSides.has(r.side);if(chosen)chosenSides.add(r.side);return{id:r.id||id(),side:r.side,name:String(r.name??''),address:String(r.address??''),contact:String(r.contact??''),phone:String(r.phone??''),hall:String(r.hall??''),tables:optNum(r.tables,Infinity,true),vat:optNum(r.vat,100),chosen,note:String(r.note??'')}});
+ const known=new Set(x.restaurants.map(r=>r.id));
+ x.restaurantServices=(Array.isArray(o.restaurantServices)?o.restaurantServices:[]).filter(v=>v&&typeof v==='object'&&known.has(v.restaurantId)).map(v=>({id:v.id||id(),restaurantId:v.restaurantId,name:String(v.name??''),group:String(v.group??''),price:optNum(v.price,Infinity),unit:Object.hasOwn(Rest.UNITS,v.unit)?v.unit:'goi',qty:optNum(v.qty,Infinity),selected:!!v.selected,note:String(v.note??'')}));
  x.meta.tableSize=Math.max(1,Math.floor(num(x.meta.tableSize)||10));return x;
 }
 let localUnreadable=false;
@@ -181,9 +188,9 @@ const hadLocalData=!!localStorage.getItem(KEY)&&!localUnreadable;
 /* Không có dữ liệu máy đọc được (đang là dữ liệu mẫu): bỏ hàng đợi bản cũ, không đổi nó thành lệnh từ dữ liệu mẫu. */
 if(!hadLocalData)try{localStorage.removeItem(SheetStore.OLD_KEY)}catch{}
 let localChangedSinceBoot=false;
-let view={tab:'schedule',scheduleSearch:'',scheduleDate:'all',todoSearch:'',todoStatus:'all',todoCategory:'all',budgetSearch:'',budgetCategory:'all',budgetStatus:'all',budgetSort:'default',guestSearch:'',guestStatus:'all',guestInvite:'all',guestSort:'default',guestMode:'list',seatPick:null,seatGroup:'all',seatSearch:'',seatLooseClosed:false,menu:false};
+let view={tab:'schedule',scheduleSearch:'',scheduleDate:'all',todoSearch:'',todoStatus:'all',todoCategory:'all',budgetSearch:'',budgetCategory:'all',budgetStatus:'all',budgetSort:'default',guestSearch:'',guestStatus:'all',guestInvite:'all',guestSort:'default',guestMode:'list',seatPick:null,seatGroup:'all',seatSearch:'',seatLooseClosed:false,restaurantSide:'trai',restaurantId:'',restGroup:'all',menu:false};
 /* Nhớ tab đang xem (qua các lần mở web) và vị trí cuộn (khi tải lại trong cùng thẻ trình duyệt). */
-const VIEW_KEY='wedding-planner-view-v1',SCROLL_KEY='wedding-planner-scroll-v1',TABS=['schedule','todo','guests','budget'];
+const VIEW_KEY='wedding-planner-view-v1',SCROLL_KEY='wedding-planner-scroll-v1',TABS=['schedule','todo','guests','budget','restaurant'];
 try{const saved=localStorage.getItem(VIEW_KEY);if(TABS.includes(saved))view.tab=saved}catch{}
 let restoreScroll=(()=>{try{const y=Number(window.sessionStorage?.getItem(SCROLL_KEY));return y>0?y:null}catch{return null}})();
 try{if('scrollRestoration' in history)history.scrollRestoration='manual'}catch{}
@@ -212,16 +219,48 @@ const persist=()=>{const save=()=>localStorage.setItem(KEY,JSON.stringify(state)
  * allowDelete=false: khôi phục bản sao / JSON chỉ thêm hoặc sửa, không xóa dòng trên Sheet. */
 const MAX_DELETES_PER_ACTION=3;
 const queueOps=list=>{if(!list.length)return;if(syncRole==='leader')sheetStore.enqueue(list);else if(!SheetStore.append(localStorage,list))toast('Không lưu được thay đổi chờ gửi: bộ nhớ trình duyệt đã đầy.',true)};
-const update=(sync=true,{allowDelete=true}={})=>{
+const update=(sync=true,{allowDelete=true,maxDeletes=MAX_DELETES_PER_ACTION}={})=>{
  const rows=SheetSchema.rowsFor(state);let list=sync?SheetSchema.diffRows(previousRows,rows,{allowDelete}):[];previousRows=rows;
  if(list.length)localChangedSinceBoot=true;
  // Lưới an toàn: không thao tác nào trên giao diện xóa nhiều dòng một lúc; nếu có thì giữ nguyên Sheet.
  // Không đếm Checklist: sửa danh sách việc của một sự kiện có thể xóa nhiều dòng cùng lúc một cách hợp lệ.
- const blocked=list.filter(o=>o.type==='delete'&&o.tab!=='Checklist').length>MAX_DELETES_PER_ACTION;
+ const blocked=list.filter(o=>o.type==='delete'&&o.tab!=='Checklist').length>maxDeletes;
  if(blocked)list=list.filter(o=>o.type!=='delete');
  persist();render();queueOps(list);
  if(blocked)toast('Không gửi lệnh xóa nhiều dòng cùng lúc lên Google Sheets; các dòng đó vẫn còn trên Sheet.',true);
 };
+/* Nhà hàng: nháp. Mọi thao tác ở tab Nhà hàng chỉ sửa bản nháp trên máy (giữ qua lần tải lại); chỉ Lưu mới sinh lệnh lên Sheet.
+ * Nháp lưu kèm `base` (bản state lúc bắt đầu soạn): Lưu = diff(base, nháp) áp lên dữ liệu hiện tại, nên thay đổi từ Sheet trong lúc soạn không bị ghi đè. */
+const RDRAFT_KEY='wedding-planner-restaurant-draft-v1',RTABS=['Nhà hàng','Dịch vụ nhà hàng'];
+const validDraft=d=>!!d&&['base','draft'].every(k=>d[k]&&Array.isArray(d[k].restaurants)&&Array.isArray(d[k].restaurantServices));
+let rDraft=(()=>{try{const d=JSON.parse(localStorage.getItem(RDRAFT_KEY));return validDraft(d)?d:null}catch{return null}})();
+const restaurantDirty=()=>!!rDraft&&Rest.isDirty(rDraft.draft,rDraft.base);
+const restaurantDraft=()=>rDraft?rDraft.draft:Rest.draftFrom(state);
+const storeRDraft=()=>{try{if(restaurantDirty())localStorage.setItem(RDRAFT_KEY,JSON.stringify(rDraft));else{rDraft=null;localStorage.removeItem(RDRAFT_KEY)}}catch{toast('Không lưu được nháp nhà hàng: bộ nhớ trình duyệt đã đầy hoặc bị chặn.',true)}};
+function editDraft(fn){const cur=rDraft||{base:Rest.draftFrom(state),draft:Rest.draftFrom(state)};cur.draft=fn(Rest.draftFrom(cur.draft));rDraft=cur;storeRDraft();render()}
+function discardRestaurantDraft(){if(!rDraft)return;if(restaurantDirty()&&!confirm('Bỏ nháp nhà hàng? Các thay đổi chưa lưu sẽ mất, Google Sheets không đổi.'))return;rDraft=null;try{localStorage.removeItem(RDRAFT_KEY)}catch{}render()}
+function saveRestaurantDraft(){
+ if(!restaurantDirty())return;
+ const {base,draft}=rDraft,two=d=>{const r=SheetSchema.rowsFor({...state,restaurants:d.restaurants,restaurantServices:d.restaurantServices});return Object.fromEntries(RTABS.map(t=>[t,r[t]]))};
+ const list=SheetSchema.diffRows(two(base),two(draft)),deletes=list.filter(o=>o.type==='delete').length;
+ if(deletes>MAX_DELETES_PER_ACTION&&!confirm(`Lưu sẽ xóa ${deletes} dòng trên Google Sheets. Tiếp tục?`))return;
+ let merged,skipped;
+ try{const out=SheetSchema.applyOps(SheetSchema.rowsFor(state),list);const byOp=new Map(list.map(o=>[o.opId,o]));
+  // Lệnh chỉ đổi Thứ tự (đánh số lại sau khi xóa) không phải thay đổi người dùng chủ động làm: không báo bỏ qua.
+  skipped=out.results.filter(x=>(x.status==='missing'||x.status==='missing-parent')&&!(byOp.get(x.opId).type==='update'&&Object.keys(byOp.get(x.opId).fields).every(k=>k==='Thứ tự'))).length;merged=normalizeState(SheetSchema.stateFromRows(out.rows,state))}
+ catch(ex){toast('Không lưu được dịch vụ nhà hàng: '+(ex.message||'dữ liệu không hợp lệ'),true);return}
+ // Nhà hàng vừa được chốt trong nháp thắng chốt cũ trên Sheet cùng bên (normalizeState chỉ giữ dòng đầu); đã bị xóa trên Sheet thì báo bỏ qua.
+ for(const r of draft.restaurants.filter(x=>x.chosen&&!base.restaurants.find(b=>b.id===x.id)?.chosen)){
+  const m=merged.restaurants.find(x=>x.id===r.id);
+  if(!m){skipped++;continue}
+  merged.restaurants.forEach(x=>{if(x.side===m.side)x.chosen=false});m.chosen=true;
+ }
+ state.restaurants=merged.restaurants;state.restaurantServices=merged.restaurantServices;
+ rDraft=null;try{localStorage.removeItem(RDRAFT_KEY)}catch{}
+ update(true,{maxDeletes:Infinity});render();   // dựng lại sau khi lệnh đã vào hàng đợi, để thanh lưu nói đúng trạng thái
+ const held=syncRole==='leader'&&sheetStore.configured()&&sheetStore.heldCount()>0,done=held?'Đã lưu trên máy; chờ gửi lên Google Sheets (cần dán Code.gs mới và triển khai lại Apps Script)':'Đã lưu dịch vụ nhà hàng';
+ toast(skipped?`${done}. ${skipped} thay đổi bỏ qua vì dòng đã bị xóa trên Google Sheets.`:`${done}.`,!!skipped||held);
+}
 const findById=(list,target)=>list.find(i=>i.id===target);
 const flatGuests=()=>state.guestGroups.flatMap(g=>g.guests.map(p=>({...p,groupId:g.id,groupName:g.name})));
 const party=p=>1+Math.max(0,Math.floor(num(p.plus)));
@@ -231,9 +270,9 @@ const sumBudget=()=>{const b=state.budget,est=b.reduce((s,r)=>s+nonneg(r.estimat
 const escOpt=(options,sel,allLabel)=>`${allLabel===undefined?'':`<option value="all">${e(allLabel)}</option>`}${options.map(([v,t])=>`<option value="${e(v)}" ${String(sel)===String(v)?'selected':''}>${e(t)}</option>`).join('')}`;
 const select=(options,current,attrs='')=>`<select class="field" ${attrs}>${escOpt(options,current)}</select>`;
 function toast(message,error=false){const el=$('#toast-root');el.innerHTML=`<div class="toast ${error?'error':''}">${e(message)}</div>`;clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.innerHTML='',3500)}
-function tabTitle(){return{schedule:'Lịch trình',todo:'To-do',budget:'Ngân sách',guests:'Khách mời'}[view.tab]||'Lịch trình'}
-function tabDescription(){return{schedule:'Sắp xếp từng mốc thời gian để ngày trọng đại diễn ra thật suôn sẻ.',todo:'Theo dõi tiến độ chuẩn bị, người phụ trách và thời hạn công việc.',budget:'Quản lý dự trù, chi phí thực tế và những khoản tiền đã thanh toán.',guests:'Quản lý nhóm khách, xác nhận tham dự và sắp xếp bàn tiệc.'}[view.tab]}
-function nav(){return[['schedule','Lịch trình','calendar'],['todo','To-do','listCheck'],['guests','Khách mời','users'],['budget','Ngân sách','wallet']].map(([key,label,ic])=>`<button class="nav-btn ${view.tab===key?'active':''}" data-action="tab" data-key="${key}" aria-current="${view.tab===key?'page':'false'}">${ico(ic)} ${label}</button>`).join('')}
+function tabTitle(){return{schedule:'Lịch trình',todo:'To-do',budget:'Ngân sách',guests:'Khách mời',restaurant:'Nhà hàng'}[view.tab]||'Lịch trình'}
+function tabDescription(){return{schedule:'Sắp xếp từng mốc thời gian để ngày trọng đại diễn ra thật suôn sẻ.',todo:'Theo dõi tiến độ chuẩn bị, người phụ trách và thời hạn công việc.',budget:'Quản lý dự trù, chi phí thực tế và những khoản tiền đã thanh toán.',guests:'Quản lý nhóm khách, xác nhận tham dự và sắp xếp bàn tiệc.',restaurant:'So sánh nhà hàng tham khảo cho từng bên, chọn dịch vụ và ước tính chi phí tiệc.'}[view.tab]}
+function nav(){return[['schedule','Lịch trình','calendar'],['todo','To-do','listCheck'],['guests','Khách mời','users'],['budget','Ngân sách','wallet'],['restaurant','Nhà hàng','restaurant']].map(([key,label,ic])=>`<button class="nav-btn ${view.tab===key?'active':''}" data-action="tab" data-key="${key}" aria-current="${view.tab===key?'page':'false'}">${ico(ic)} ${label}</button>`).join('')}
 function layout(body){
  const days=state.meta.weddingDate?Math.round((new Date(state.meta.weddingDate+'T12:00:00')-new Date(today()+'T12:00:00'))/86400000):NaN;
  const syncError=(syncRole==='follower'?syncStatusError:sheetStore.error)||syncStatus.startsWith('Không tải được');
@@ -247,7 +286,7 @@ function layout(body){
 }
 function empty(icon,title,description,action,label){return `<div class="empty">${ico(icon)}<h3>${title}</h3><p>${description}</p>${action?btn(ico('plus')+' '+label,action,'btn soft'):''}</div>`}
 function metric(label,number,sub,ic,tone='info'){return `<div class="metric tone-${tone}"><div class="metric-label">${ico(ic)}${label}</div><div class="metric-value">${number}</div><div class="metric-sub">${sub}</div></div>`}
-function render(){let html;switch(view.tab){case 'schedule':html=renderSchedule();break;case 'todo':html=renderTodos();break;case 'budget':html=renderBudget();break;case 'guests':html=renderGuests();break;default:html=renderSchedule()};layout(html);try{localStorage.setItem(VIEW_KEY,TABS.includes(view.tab)?view.tab:'schedule')}catch{}}
+function render(){let html;switch(view.tab){case 'schedule':html=renderSchedule();break;case 'todo':html=renderTodos();break;case 'budget':html=renderBudget();break;case 'guests':html=renderGuests();break;case 'restaurant':html=renderRestaurants();break;default:html=renderSchedule()};layout(html);try{localStorage.setItem(VIEW_KEY,TABS.includes(view.tab)?view.tab:'schedule')}catch{}}
 /* ---------------- Lịch trình ---------------- */
 function scheduleMetrics(){const all=state.schedule,done=all.filter(x=>x.status==='done').length,dates=new Set(all.map(x=>x.date).filter(Boolean));return {all,done,dates,upcoming:all.filter(x=>x.date>=today()&&x.status!=='done').length}}
 function renderSchedule(){
@@ -593,6 +632,7 @@ const readForm=form=>Object.fromEntries(new FormData(form).entries());
 async function submitForm(ev){
  ev.preventDefault();const f=ev.target,kind=f.dataset.form,oldId=f.dataset.id||'',data=readForm(f);
  try{
+  if(kind.startsWith('rest')){submitRestaurantForm(kind,oldId,data);closeModal();return}
   if(kind==='schedule'){
    if(TIME_RE.test(data.start)&&TIME_RE.test(data.end)&&data.end<data.start){toast('Giờ kết thúc phải sau giờ bắt đầu.',true);return}
    const prev=findById(state.schedule,oldId),tasks=(data.taskLines||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean).map(title=>{const old=(prev?.tasks||[]).find(t=>t.title===title);return old?{...old}:{id:id(),title,done:false}});const {taskLines,...fields}=data;const next={...(prev||{}),...fields,id:oldId||id(),tasks,major:data.major==='yes'};if(oldId){const idx=state.schedule.findIndex(x=>x.id===oldId);if(idx>=0)state.schedule[idx]=next}else state.schedule.push(next);
@@ -643,7 +683,100 @@ async function submitForm(ev){
    const count=importGuestRows(rows,data.groupId);toast(`Đã nhập ${count} khách từ ${file.name}.`);
   }
   closeModal();update(true,{allowDelete:kind!=='import-json'});
- }catch(ex){toast(ex.message||'Không thể xử lý biểu mẫu.',true);console.error(ex)}
+ }catch(ex){toast(ex.message||'Không thể xử lý biểu mẫu.',true);if(!String(kind).startsWith('rest'))console.error(ex)}
+}
+/* ---------------- Nhà hàng ---------------- */
+/* Mọi thao tác ở đây chỉ sửa bản nháp (editDraft); chỉ nút "Lưu dịch vụ nhà hàng" mới sinh lệnh lên Sheet. */
+const UNIT_WORD={ban:'bàn',khach:'khách',goi:'gói',cai:'cái'};
+function restView(){
+ const d=restaurantDraft();if(!Rest.SIDES[view.restaurantSide])view.restaurantSide='trai';
+ const list=Rest.bySide(d.restaurants,view.restaurantSide),cur=list.find(r=>r.id===view.restaurantId)||list[0]||null;view.restaurantId=cur?cur.id:'';
+ return{d,list,cur};
+}
+const restEst=(r,d)=>Rest.estimate(r,d.restaurantServices,state.meta.tableSize);
+function restSvcCard(s,cur){
+ const q=Rest.quantity(s,cur,state.meta.tableSize),L=e(s.name||'Dịch vụ chưa đặt tên'),unit=Rest.UNITS[s.unit]||'';
+ const qtyWord=s.unit==='goi'?'trọn gói':`${q.toLocaleString('vi-VN')} ${UNIT_WORD[s.unit]}`;
+ const qtyBox=s.selected&&s.unit!=='goi'?`<label class="svc-qty">Số lượng <input type="number" class="field xs" min="0" step="any" data-action="svc-qty" draggable="false" data-id="${e(s.id)}" value="${e(s.qty)}" placeholder="${s.unit==='cai'?'1':s.unit==='khach'?'số bàn × người/bàn':'theo số bàn'}" aria-label="Số lượng của ${L}"/></label>`:'';
+ const on=s.selected,verb=on?'Bỏ chọn':'Chọn';
+ return `<article class="svc-card ${on?'is-chosen':''}" draggable="true" data-svc="${e(s.id)}"><div class="svc-head"><h4>${L}</h4>${s.group?`<span class="tag">${e(s.group)}</span>`:''}</div>
+ <p class="svc-price"><b>${s.price===''?'Chưa có giá':currency(s.price)}</b> <span class="fine">${e(unit)}</span></p>
+ <p class="svc-line">${e(qtyWord)} · thành tiền <b>${currency(Rest.lineTotal(s,cur,state.meta.tableSize))}</b></p>${s.note?`<p class="fine svc-note">${e(s.note)}</p>`:''}${qtyBox}
+ <div class="toolbar svc-tools">${btn((on?ico('undo'):ico('check'))+' '+verb,'svc-toggle',`btn small${on?'':' primary'}`,`data-id="${e(s.id)}" aria-pressed="${on}" aria-label="Chọn dịch vụ ${L}"`)}${btn(ico('edit'),'svc-edit','icon-btn small',`data-id="${e(s.id)}" title="Sửa ${L}" aria-label="Sửa ${L}"`)}${btn(ico('trash'),'svc-delete','icon-btn small danger',`data-id="${e(s.id)}" title="Xóa ${L}" aria-label="Xóa ${L}"`)}</div></article>`;
+}
+const restGrouped=(items,cur)=>{const by=new Map();for(const s of items){const g=s.group||'Khác';(by.get(g)||by.set(g,[]).get(g)).push(s)}return [...by].map(([g,a])=>`<div class="svc-group"><h4 class="svc-group-title">${e(g)} <span class="fine">(${a.length})</span></h4><div class="svc-list">${a.map(s=>restSvcCard(s,cur)).join('')}</div></div>`).join('')};
+function renderRestaurants(){
+ const {d,list,cur}=restView(),side=view.restaurantSide,dirty=restaurantDirty(),est=cur?restEst(cur,d):null,full=!Rest.canAdd(d.restaurants,side);
+ const waiting=syncRole==='leader'&&sheetStore.configured()&&sheetStore.pendingCount()>0,saved=!sheetStore.configured()?'Đã lưu trên máy':waiting?'Đã lưu trên máy, chờ gửi lên Google Sheets':'Đã lưu lên Google Sheets';
+ const bar=`<div class="rest-bar ${dirty?'is-dirty':''}"><span class="status ${dirty?'orange':'green'}" role="status" aria-atomic="true">${ico(dirty?'alert':'checkCircle')} ${dirty?`Có ${Rest.changeCount(rDraft.base,rDraft.draft)} thay đổi chưa lưu`:saved}</span>${est?`<span class="rest-bar-total">Tổng dự kiến <b>${currency(est.total)}</b></span>`:''}<span class="toolbar-space"></span>${dirty?btn('Bỏ nháp','restaurant-discard','btn small'):''}${btn(ico('check')+'Lưu<span class="rest-long"> dịch vụ nhà hàng</span>','restaurant-save','btn primary',`aria-label="Lưu dịch vụ nhà hàng" ${dirty?'':'disabled'}`)}</div>`;
+ const tabs=`<div class="seg rest-tabs" role="tablist" aria-label="Chọn bên">${Object.entries(Rest.SIDES).map(([k,t])=>{const on=k===side;return `<button type="button" role="tab" id="rest-tab-${k}" class="${on?'active':''}" data-action="rest-side" data-side="${k}" aria-selected="${on}" aria-controls="rest-panel" tabindex="${on?0:-1}">${t} <span class="fine">${Rest.bySide(d.restaurants,k).length}/${Rest.MAX_PER_SIDE}</span></button>`}).join('')}</div>`;
+ const head=`<div class="panel-toolbar rest-toolbar">${tabs}<span class="toolbar-space"></span>${btn(ico('plus')+' Thêm nhà hàng','rest-new','btn primary small',full?'disabled aria-describedby="rest-full"':'')}</div>${full?`<p class="small-text rest-full" id="rest-full">Đã đủ ${Rest.MAX_PER_SIDE} nhà hàng tham khảo cho bên này.${list.length>Rest.MAX_PER_SIDE?` Google Sheets đang có ${list.length} nhà hàng, nhiều hơn mức này.`:''} Xóa bớt một nhà hàng nếu muốn thêm mới.</p>`:''}`;
+ let body;
+ if(!list.length)body=empty('restaurant',`Chưa có nhà hàng nào cho ${Rest.SIDES[side]}`,'Thêm tối đa 5 nhà hàng tham khảo để so sánh bảng giá dịch vụ, chọn dịch vụ cần dùng và xem giá dự kiến.','rest-new','Thêm nhà hàng');
+ else{
+  const cards=`<div class="rest-picks">${list.map(r=>{const on=r.id===cur.id,t=restEst(r,d);return `<button type="button" class="rest-pick ${on?'active':''}" data-action="rest-view" data-id="${e(r.id)}" aria-pressed="${on}"><span class="rest-pick-name">${e(r.name||'Chưa đặt tên')}</span><span class="rest-pick-sub">${e(r.hall||'Chưa ghi sảnh')}</span><span class="rest-pick-total">${currency(t.total)}</span>${r.chosen?`<span class="status green" data-chosen-badge>${ico('check')} Đã chốt</span>`:''}</button>`}).join('')}</div>`;
+  const rows=list.map(r=>{const t=restEst(r,d),n=d.restaurantServices.filter(s=>s.restaurantId===r.id&&s.selected).length;return `<tr ${r.id===cur.id?'aria-current="true" class="is-current"':''}><th scope="row">${e(r.name||'Chưa đặt tên')}</th><td>${r.tables===''?'—':e(r.tables)}</td><td>${n}</td><td><b>${currency(t.total)}</b></td><td>${r.chosen?'Đã chốt':'Tham khảo'}</td></tr>`}).join('');
+  const table=`<div class="table-wrap rest-compare" role="region" tabindex="0" aria-label="So sánh nhà hàng ${e(Rest.SIDES[side])}"><table class="data-table"><thead><tr><th scope="col">Nhà hàng</th><th scope="col">Số bàn</th><th scope="col">Dịch vụ đã chọn</th><th scope="col">Tổng dự kiến</th><th scope="col">Trạng thái</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  const dd=(k,v)=>`<div><dt>${k}</dt><dd>${v===''||v==null?'—':v}</dd></div>`,hint=Rest.suggestTables(state.tables,side);
+  const info=`<div class="panel rest-detail"><div class="panel-head"><div><h2>${e(cur.name||'Chưa đặt tên')}</h2><p>${e(Rest.SIDES[side])}${cur.chosen?' · <span class="status green" data-chosen-note>Đã chốt</span>':''}</p></div><div class="toolbar">${btn(cur.chosen?ico('undo')+' Bỏ chốt':ico('check')+' Chốt nhà hàng này','rest-choose',`btn small${cur.chosen?'':' primary'}`,`aria-pressed="${!!cur.chosen}"`)}${btn(ico('edit')+' Sửa','rest-edit','btn small')}${btn(ico('trash')+' Xóa','rest-delete','btn small danger')}</div></div>
+  <dl class="rest-info">${dd('Địa chỉ',e(cur.address))}${dd('Người liên hệ',e(cur.contact))}${dd('Số điện thoại',cur.phone?phoneLinks(cur.phone):'')}${dd('Sảnh',e(cur.hall))}${dd('Số bàn dự kiến',(cur.tables===''?'':e(cur.tables))+(hint?`<span class="fine rest-hint">Gợi ý ${hint} bàn theo tab Xếp bàn</span>`:''))}${dd('VAT',cur.vat===''?'':e(cur.vat)+'%')}${dd('Ghi chú',e(cur.note))}</dl></div>`;
+  const mine=d.restaurantServices.filter(s=>s.restaurantId===cur.id),groups=[...new Set(mine.map(s=>s.group||'Khác'))];
+  if(view.restGroup!=='all'&&!groups.includes(view.restGroup))view.restGroup='all';
+  const pool=mine.filter(s=>!s.selected&&(view.restGroup==='all'||(s.group||'Khác')===view.restGroup)),chosen=mine.filter(s=>s.selected);
+  const svc=mine.length?`<div class="rest-cols"><section class="rest-zone" data-rest-zone="pool" aria-labelledby="rest-pool-h"><div class="rest-zone-head"><h3 id="rest-pool-h">Bảng giá dịch vụ</h3><span class="status neutral">${mine.length-chosen.length} dịch vụ</span></div>
+   <div class="rest-zone-tools">${btn(ico('plus')+' Thêm dịch vụ','svc-new','btn small')}${btn(ico('list')+' Thêm nhanh','svc-quick','btn small')}<select class="field xs" aria-label="Lọc dịch vụ theo nhóm" data-filter="restGroup">${escOpt(groups.map(g=>[g,g]),view.restGroup,'Tất cả nhóm')}</select></div>
+   ${pool.length?restGrouped(pool,cur):`<p class="small-text rest-zone-empty">${mine.length-chosen.length?'Không có dịch vụ thuộc nhóm này.':'Mọi dịch vụ đã được chọn.'}</p>`}</section>
+   <section class="rest-zone is-chosen" data-rest-zone="chosen" aria-labelledby="rest-chosen-h"><div class="rest-zone-head"><h3 id="rest-chosen-h">Dịch vụ chốt sử dụng</h3><span class="status ${chosen.length?'green':'neutral'}">${chosen.length} dịch vụ</span></div>
+   ${chosen.length?restGrouped(chosen,cur):'<p class="small-text rest-zone-empty">Chưa chọn dịch vụ nào. Bấm “Chọn” ở một thẻ, hoặc kéo thẻ từ Bảng giá sang đây.</p>'}</section></div>`
+   :`<div class="empty">${ico('list')}<h3>${e(cur.name||'Nhà hàng')} chưa có dịch vụ nào</h3><p>Thêm từng dịch vụ, hoặc dán cả bảng giá: mỗi dòng một dịch vụ.</p><div class="toolbar rest-empty-actions">${btn(ico('plus')+' Thêm dịch vụ','svc-new','btn primary small')}${btn(ico('list')+' Thêm nhanh nhiều dịch vụ','svc-quick','btn small')}</div></div>`;
+  const money=`<aside class="panel sidebox tone-${est.needsTables?'wait':'info'} rest-estimate" aria-labelledby="rest-est-h"><h3 id="rest-est-h">Giá dự kiến</h3>
+   ${est.lines.length?`<ul class="list-plain">${est.lines.map(l=>`<li><span>${e(l.name||'Dịch vụ')} — ${l.qty.toLocaleString('vi-VN')} × ${currency(l.price)}</span><b>${currency(l.total)}</b></li>`).join('')}</ul>`:'<p class="small-text">Chưa chọn dịch vụ nào.</p>'}
+   <div class="rest-sum"><div><span>Tạm tính</span><b>${currency(est.subtotal)}</b></div><div><span>VAT (${cur.vat===''?0:e(cur.vat)}%)</span><b>${currency(est.vat)}</b></div><div class="rest-total"><span>Tổng dự kiến</span><b>${currency(est.total)}</b></div></div>
+   ${est.needsTables?`<div class="notice compact">${ico('alert')}<div>Chưa nhập số bàn dự kiến nên dịch vụ tính theo bàn/khách đang là 0 ₫. Hãy sửa nhà hàng để nhập số bàn.</div></div>`:''}</aside>`;
+  body=`${cards}${table}<div class="rest-main">${info}<div class="two-col rest-work"><div>${svc}</div>${money}</div></div>`;
+ }
+ return `${bar}<div class="panel rest-panel"><div class="panel-head"><div><h2>Nhà hàng tham khảo</h2><p>Mọi thay đổi ở đây là bản nháp trên máy cho tới khi bạn bấm “Lưu dịch vụ nhà hàng”.</p></div></div>${head}<div id="rest-panel" role="tabpanel" aria-labelledby="rest-tab-${side}" class="rest-body">${body}</div></div>`;
+}
+function openRestaurant(id0){
+ const x=restaurantDraft().restaurants.find(r=>r.id===id0)||{name:'',address:'',contact:'',phone:'',hall:'',tables:'',vat:'10',note:''},hint=Rest.suggestTables(state.tables,view.restaurantSide);
+ showModal(id0?'Sửa nhà hàng':`Thêm nhà hàng cho ${Rest.SIDES[view.restaurantSide]}`,'Chỉ lưu vào bản nháp; bấm “Lưu dịch vụ nhà hàng” để đưa lên Google Sheets.',
+ inp('name','Tên nhà hàng',x.name,'text',{required:true,wide:true})+inp('address','Địa chỉ',x.address,'text',{wide:true})+inp('contact','Người liên hệ',x.contact)+inp('phone','Số điện thoại',x.phone,'tel')+inp('hall','Sảnh',x.hall)+inp('tables','Số bàn dự kiến',x.tables,'number',{min:0,step:1,help:hint?`Gợi ý ${hint} bàn theo tab Xếp bàn. Để trống nếu chưa biết.`:'Để trống nếu chưa biết.'})+inp('vat','VAT (%)',x.vat,'number',{min:0,max:100,step:'any',help:'Giá trong bảng thường chưa gồm VAT (VD: 10).'})+txt('note','Ghi chú',x.note,'',2000),'rest',id0||'');
+}
+function openService(restId,id0){
+ const x=restaurantDraft().restaurantServices.find(s=>s.id===id0)||{name:'',group:'',price:'',unit:'ban',qty:'',note:''};
+ const groupBox=`<div class="field-wrap"><label class="label" for="f-group">Nhóm</label><input id="f-group" class="field" name="group" list="rest-groups" maxlength="100" value="${e(x.group)}" placeholder="VD: Thực đơn"/><datalist id="rest-groups">${Rest.GROUPS.map(g=>`<option value="${e(g)}"></option>`).join('')}</datalist></div>`;
+ showModal(id0?'Sửa dịch vụ':'Thêm dịch vụ','Thành tiền = đơn giá × số lượng. Để trống số lượng thì /bàn theo số bàn dự kiến, /khách theo số bàn × người mỗi bàn.',
+ inp('name','Tên dịch vụ',x.name,'text',{required:true,wide:true})+groupBox+inp('price','Đơn giá (VND)',x.price,'number',{min:0,step:1})+sel('unit','Đơn vị',x.unit,Object.entries(Rest.UNITS))+inp('qty','Số lượng',x.qty,'number',{min:0,step:'any',help:'Để trống = tự tính theo đơn vị.'})+txt('note','Ghi chú',x.note,'',2000),'rest-svc',restId+'|'+(id0||''));
+}
+function openServiceQuick(restId){
+ showModal('Thêm nhanh nhiều dịch vụ','Mỗi dòng một dịch vụ, ngăn cách bằng dấu chấm phẩy: Tên; Đơn giá; Đơn vị; Nhóm. Đơn vị: bàn, khách, gói hoặc cái (để trống = trọn gói). Có dòng sai thì không thêm dịch vụ nào.',
+ txt('lines','Danh sách dịch vụ','','Thực đơn 8 món; 2.890.000; bàn; Thực đơn\nMC dẫn chương trình; 1.000.000; gói; Biểu diễn & MC\nBia Tiger; 420.000; cái; Đồ uống',0),'rest-quick',restId,false,'Thêm dịch vụ');
+}
+/* Biểu mẫu nhà hàng chỉ sửa nháp, không gọi update(). Lỗi nhập ném Error để submitForm báo toast. */
+function submitRestaurantForm(kind,oldId,data){
+ const intOrBlank=(v,label,max)=>{const t=String(v??'').trim();if(t==='')return '';const n=Number(t);if(!Number.isFinite(n)||n<0||(max!=null&&n>max))throw Error(`${label} phải là số từ 0${max!=null?` đến ${max}`:' trở lên'}.`);return n};
+ if(kind==='rest'){
+  const name=String(data.name||'').trim();if(!name)throw Error('Hãy nhập tên nhà hàng.');
+  const tables=intOrBlank(data.tables,'Số bàn dự kiến'),vat=intOrBlank(data.vat,'VAT',100),side=view.restaurantSide;
+  const prev=restaurantDraft().restaurants.find(r=>r.id===oldId);
+  if(!prev&&!Rest.canAdd(restaurantDraft().restaurants,side))throw Error(`Đã đủ ${Rest.MAX_PER_SIDE} nhà hàng tham khảo cho ${Rest.SIDES[side]}.`);
+  const next={...(prev||{id:id(),side,chosen:false}),name,address:String(data.address||'').trim(),contact:String(data.contact||'').trim(),phone:String(data.phone||'').trim(),hall:String(data.hall||'').trim(),tables:tables===''?'':Math.floor(tables),vat,note:String(data.note||'')};
+  view.restaurantId=next.id;editDraft(d=>{const i=d.restaurants.findIndex(r=>r.id===next.id);if(i>=0)d.restaurants[i]=next;else d.restaurants.push(next);return d});
+ }else if(kind==='rest-svc'){
+  const [restId,svcId]=oldId.split('|'),name=String(data.name||'').trim();if(!name)throw Error('Hãy nhập tên dịch vụ.');
+  const price=intOrBlank(data.price,'Đơn giá'),qty=intOrBlank(data.qty,'Số lượng'),unit=Object.hasOwn(Rest.UNITS,data.unit)?data.unit:'goi';
+  editDraft(d=>{if(!d.restaurants.some(r=>r.id===restId))throw Error('Nhà hàng này không còn trong bản nháp.');const i=d.restaurantServices.findIndex(s=>s.id===svcId),prev=i>=0?d.restaurantServices[i]:{id:id(),restaurantId:restId,selected:false};const next={...prev,name,group:String(data.group||'').trim(),price,unit,qty,note:String(data.note||'')};if(i>=0)d.restaurantServices[i]=next;else d.restaurantServices.push(next);return d});
+ }else{
+  const {items,bad}=Rest.parseQuickLines(data.lines);
+  if(bad.length)throw Error(`Dòng ${bad.join(', ')} chưa đúng định dạng "Tên; Đơn giá; Đơn vị; Nhóm". Chưa thêm dịch vụ nào.`);
+  if(!items.length)throw Error('Hãy nhập ít nhất một dịch vụ.');
+  editDraft(d=>{d.restaurantServices.push(...items.map(it=>({id:id(),restaurantId:oldId,qty:'',selected:false,note:'',...it})));return d});toast(`Đã thêm ${items.length} dịch vụ vào bảng giá.`);
+ }
+}
+function setSvcSelected(svcId,want){
+ const s=restaurantDraft().restaurantServices.find(x=>x.id===svcId);if(!s||!!s.selected===want)return;
+ editDraft(d=>Rest.setSelected(d,svcId,want));toast(`${want?'Đã chọn':'Đã bỏ chọn'} “${s.name||'dịch vụ'}”.`);
+ $(`[data-action="svc-toggle"][data-id="${CSS.escape(svcId)}"]`)?.focus();
 }
 /* ---------------- Ghi/đọc dữ liệu và Excel ---------------- */
 function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500)}
@@ -783,6 +916,22 @@ function handleAction(act,el){
   case 'add-missing-backup':addMissingFromBackup(targetId,el.dataset.at);break;
   case 'discard-pending':discardPending();break;
   case 'settings':openSettings();break;
+  case 'restaurant-save':saveRestaurantDraft();break;
+  case 'rest-side':{if(!Rest.SIDES[el.dataset.side])break;view.restaurantSide=el.dataset.side;view.restaurantId='';view.restGroup='all';render();$('[data-action="rest-side"][aria-selected="true"]')?.focus();break}
+  case 'rest-view':view.restaurantId=targetId;view.restGroup='all';render();$(`[data-action="rest-view"][data-id="${CSS.escape(targetId)}"]`)?.focus();break;
+  case 'rest-new':if(Rest.canAdd(restaurantDraft().restaurants,view.restaurantSide))openRestaurant();else toast(`Đã đủ ${Rest.MAX_PER_SIDE} nhà hàng tham khảo cho ${Rest.SIDES[view.restaurantSide]}.`,true);break;
+  case 'rest-edit':openRestaurant(view.restaurantId);break;
+  case 'rest-choose':{const r=restaurantDraft().restaurants.find(x=>x.id===view.restaurantId);if(!r)break;editDraft(d=>Rest.choose(d,r.id));toast(r.chosen?'Đã bỏ chốt nhà hàng.':`Đã chốt “${r.name}” cho ${Rest.SIDES[r.side]}.`);$('[data-action="rest-choose"]')?.focus();break}
+  case 'rest-delete':{const r=restaurantDraft().restaurants.find(x=>x.id===view.restaurantId);if(!r)break;const n=restaurantDraft().restaurantServices.filter(s=>s.restaurantId===r.id).length;
+   if(removePrompt(`nhà hàng "${r.name}"${n?` cùng cả ${n} dịch vụ của nó`:''} khỏi bản nháp`)){view.restaurantId='';editDraft(d=>({restaurants:d.restaurants.filter(x=>x.id!==r.id),restaurantServices:d.restaurantServices.filter(s=>s.restaurantId!==r.id)}))}break}
+  case 'svc-new':if(view.restaurantId)openService(view.restaurantId);break;
+  case 'svc-edit':openService(view.restaurantId,targetId);break;
+  case 'svc-quick':if(view.restaurantId)openServiceQuick(view.restaurantId);break;
+  case 'svc-toggle':{const s=restaurantDraft().restaurantServices.find(x=>x.id===targetId);if(s)setSvcSelected(targetId,!s.selected);break}
+  case 'svc-delete':{const s=restaurantDraft().restaurantServices.find(x=>x.id===targetId);if(s&&removePrompt(`dịch vụ "${s.name}" khỏi bản nháp`)){const ids=$$('[data-svc]').map(c=>c.dataset.svc),i=ids.indexOf(targetId),near=ids[i+1]??ids[i-1];
+   editDraft(d=>({...d,restaurantServices:d.restaurantServices.filter(x=>x.id!==targetId)}));
+   ($(near?`[data-action="svc-toggle"][data-id="${CSS.escape(near)}"]`:'[data-action="svc-new"]')||$('[data-action="svc-new"]'))?.focus()}break}
+  case 'restaurant-discard':discardRestaurantDraft();break;
   case 'budget-target':openBudgetTarget();break;
   case 'close-modal':closeModal();break;
   case 'new-schedule':openSchedule();break;
@@ -853,6 +1002,9 @@ document.addEventListener('change',ev=>{
  if(t.matches('[data-filter]')){view[t.dataset.filter]=t.value;render();return}
  if(t.dataset.action==='seat-change'){const {guest}=findGuest(t.dataset.group,t.dataset.id);if(guest){guest.table=t.value;update();$(`[data-action="seat-change"][data-group="${CSS.escape(t.dataset.group)}"][data-id="${CSS.escape(t.dataset.id)}"]`)?.focus()}return}
  if(t.dataset.action==='rsvp-change'){const {guest}=findGuest(t.dataset.group,t.dataset.id);if(guest){guest.rsvp=t.value;if(t.value==='no')guest.checkedCount=0;update()}return}
+ if(t.dataset.action==='svc-qty'){const raw=String(t.value).trim(),n=Number(raw);if(raw!==''&&(!Number.isFinite(n)||n<0)){toast('Số lượng phải là số từ 0 trở lên.',true);render();return}
+  const act=document.activeElement,keep=act&&act.dataset&&act.dataset.action&&act.dataset.id?`[data-action="${act.dataset.action}"][data-id="${CSS.escape(act.dataset.id)}"]`:'';   // giữ tiêu điểm đúng nơi người dùng đang ở (Tab sang ô khác thì không kéo lại)
+  editDraft(d=>{const s=d.restaurantServices.find(x=>x.id===t.dataset.id);if(s)s.qty=raw===''?'':n;return d});if(keep)$(keep)?.focus();return}
  if(t.dataset.action==='toggle-todo'){handleAction('toggle-todo',t);return}
  if(t.dataset.action==='toggle-schedule-task'){const event=findById(state.schedule,t.dataset.event),task=event?.tasks?.find(x=>x.id===t.dataset.id);if(task){task.done=t.checked;update()}return}
  if(t.dataset.action==='rename-group'){const g=findById(state.guestGroups,t.dataset.id);if(g&&t.value.trim()){g.name=t.value.trim();update()}return}
@@ -863,6 +1015,7 @@ document.addEventListener('input',ev=>{
 document.addEventListener('keydown',ev=>{
  if(ev.key==='Escape'&&modal){closeModal();return}
  if(ev.key==='Escape'&&view.seatPick){handleAction('seat-cancel',{dataset:{}});return}
+ if(ev.target?.dataset?.action==='rest-side'&&['ArrowLeft','ArrowRight','Home','End'].includes(ev.key)){ev.preventDefault();const keys=Object.keys(Rest.SIDES),i=keys.indexOf(ev.target.dataset.side),next=ev.key==='Home'?0:ev.key==='End'?keys.length-1:(i+(ev.key==='ArrowRight'?1:-1)+keys.length)%keys.length;handleAction('rest-side',{dataset:{side:keys[next]}});return}
  // Enter lúc bộ gõ đang ghép chữ (isComposing, hoặc mã 229 trên Safari) chỉ để chốt chữ, chưa thêm khách.
  if(ev.key==='Enter'&&ev.target.dataset.action==='quick-guest'){if(ev.isComposing||ev.keyCode===229)return;ev.preventDefault();doQuick(ev.target.dataset.group)}
  if(ev.key==='Enter'&&ev.target.dataset.action==='rename-group'){ev.preventDefault();ev.target.blur()}
@@ -884,6 +1037,13 @@ document.addEventListener('dragstart',ev=>{const g=ev.target.closest?.('[data-se
 document.addEventListener('dragover',ev=>{const t=seatDropTarget(ev);if(!t)return;ev.preventDefault();if(!t.classList.contains('drop-ok')){clearDropMarks();t.classList.add('drop-ok')}});
 document.addEventListener('drop',ev=>{const t=seatDropTarget(ev);if(!t)return;ev.preventDefault();const pick=seatDrag;seatDrag=null;clearDropMarks();if(t.hasAttribute('data-seat-loose'))seatClear(pick.groupId,pick.id);else if(t.dataset.seatTable)seatPlace(t.dataset.seatTable,pick)});
 document.addEventListener('dragend',()=>{seatDrag=null;clearDropMarks()});
+/* Kéo thẻ dịch vụ nhà hàng giữa Bảng giá và Dịch vụ chốt sử dụng: cách phụ, cùng hàm với nút Chọn / Bỏ chọn. */
+let svcDrag=null;
+const svcZone=ev=>svcDrag&&ev.target.closest?.('[data-rest-zone]');
+document.addEventListener('dragstart',ev=>{const c=ev.target.closest?.('[data-svc]');if(!c)return;if(ev.target.matches?.('input,select,textarea')){ev.preventDefault();return}svcDrag=c.dataset.svc;ev.dataTransfer?.setData('text/plain',svcDrag);ev.dataTransfer&&(ev.dataTransfer.effectAllowed='move')});
+document.addEventListener('dragover',ev=>{const z=svcZone(ev);if(!z)return;ev.preventDefault();if(!z.classList.contains('drop-ok')){clearDropMarks();z.classList.add('drop-ok')}});
+document.addEventListener('drop',ev=>{const z=svcZone(ev);if(!z)return;ev.preventDefault();const dragged=svcDrag;svcDrag=null;clearDropMarks();setSvcSelected(dragged,z.dataset.restZone==='chosen')});
+document.addEventListener('dragend',()=>{svcDrag=null});
 /* Nhớ cột Chưa xếp đang mở hay thu gọn (sự kiện toggle không nổi bọt nên bắt ở pha capture). */
 document.addEventListener('toggle',ev=>{if(ev.target?.matches?.('[data-seat-loose]'))view.seatLooseClosed=!ev.target.open},true);
 /* Nhiều tab: nhận dữ liệu tab khác ghi vào localStorage (không ghi lại, không sinh lệnh: lệnh đã nằm trong hàng đợi chung). */
@@ -894,7 +1054,7 @@ window.addEventListener('storage',ev=>{
  let next;try{next=normalizeState(JSON.parse(ev.newValue))}catch{return}
  state=next;previousRows=SheetSchema.rowsFor(state);render();
 });
-window.addEventListener('beforeunload',ev=>{if(syncRole==='leader'&&sheetStore.configured()&&sheetStore.sendableCount()){ev.preventDefault();ev.returnValue=''}});
+window.addEventListener('beforeunload',ev=>{if(restaurantDirty()||syncRole==='leader'&&sheetStore.configured()&&sheetStore.sendableCount()){ev.preventDefault();ev.returnValue=''}});
 window.addEventListener('pagehide',()=>{if(syncRole==='leader')sheetStore.flushOnExit()});
 /* Có mạng lại hoặc quay lại trang: đã tải Sheet thì gửi ngay hàng đợi; lần tải đầu thất bại thì tải lại. */
 const resumeSync=()=>{if(syncRole!=='leader')return;if(sheetStore.connected)sheetStore.retryNow();else if(sheetStore.configured())startSheet()};

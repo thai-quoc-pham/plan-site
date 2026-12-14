@@ -217,7 +217,7 @@ test('14. chưa cấu hình URL: lưu lệnh trên máy, báo chưa triển khai
   assert.match(last()[0],/Chưa triển khai Apps Script/);assert.equal(queued().length,1);
 });
 
-const HOLD='Danh sách bàn chưa lưu được lên Google Sheets: cần dán Code.gs mới và triển khai Phiên bản mới.';
+const HOLD='Thay đổi về bàn tiệc hoặc nhà hàng chưa lưu được lên Google Sheets: cần dán Code.gs mới và triển khai Phiên bản mới.';
 const tableOp=(id,opId='h'+id)=>({opId,type:'add',tab:'Bàn tiệc',id,row:[id,'B'+id,10,'chung','','',1]});
 const todoOp=(id,opId='k'+id)=>({opId,type:'add',tab:'Công việc',id,row:[id,'Mới '+id,'Khác','normal','','','open','','']});
 const seed=ops=>memory.set(OPS_KEY,JSON.stringify(ops));
