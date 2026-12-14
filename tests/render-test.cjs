@@ -495,6 +495,8 @@ assert.deepEqual(ops(app).map(o=>o.id),['t1']);
       doc.querySelector=s=>{
         if(s.includes('data-action="seat-pick"')&&pick==='gone')return null;
         if(s.includes('data-action="seat-pick"')&&pick==='closed')return {focus(){focused.push(s)},closest:q=>/details/.test(q)?{}:null};
+        // Như trình duyệt: summary.closest('details:not([open])') trả về chính khung details đang thu gọn chứa nó.
+        if(s==='[data-seat-loose] > summary'&&pick==='closed'){const box={};return {tagName:'SUMMARY',parentElement:box,focus(){focused.push(s)},closest:q=>/details/.test(q)?box:null}}
         const el=orig(s);el.focus=()=>focused.push(s);return el;
       };
       assert.match(cardOf(a.html(),'1'),/<h3 tabindex="-1">Bàn 1<\/h3>/,'tiêu đề thẻ bàn nhận được tiêu điểm');

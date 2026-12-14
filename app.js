@@ -431,7 +431,9 @@ function fillSeatSelect(t){
 const seatCardHead=key=>`[data-seat-table="${CSS.escape(key)}"] h3`;
 function focusSeatGuest(groupId,guestId,...fallbacks){
  for(const s of [`[data-action="seat-pick"][data-group="${CSS.escape(groupId)}"][data-id="${CSS.escape(guestId)}"]`,...fallbacks,'[data-seat-loose] > summary']){
-  const el=$(s);if(el&&!el.closest?.('details:not([open])')){el.focus();return}
+  // Bỏ qua phần tử nằm trong khung đang thu gọn, trừ chính tiêu đề (summary) của khung đó: nó luôn nhìn thấy được.
+  const el=$(s),box=el?.closest?.('details:not([open])');
+  if(el&&(!box||(el.tagName==='SUMMARY'&&el.parentElement===box))){el.focus();return}
  }
 }
 /* Xếp khách đang chọn (hoặc khách kéo thả) vào bàn theo tableKey; bàn đầy vẫn xếp, kèm cảnh báo. */
