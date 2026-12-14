@@ -928,8 +928,11 @@ function handleAction(act,el){
   case 'svc-edit':openService(view.restaurantId,targetId);break;
   case 'svc-quick':if(view.restaurantId)openServiceQuick(view.restaurantId);break;
   case 'svc-toggle':{const s=restaurantDraft().restaurantServices.find(x=>x.id===targetId);if(s)setSvcSelected(targetId,!s.selected);break}
-  case 'svc-delete':{const s=restaurantDraft().restaurantServices.find(x=>x.id===targetId);if(s&&removePrompt(`dịch vụ "${s.name}" khỏi bản nháp`)){const ids=$$('[data-svc]').map(c=>c.dataset.svc),i=ids.indexOf(targetId),near=ids[i+1]??ids[i-1];
+  case 'svc-delete':{const s=restaurantDraft().restaurantServices.find(x=>x.id===targetId);
+   // Hỏi lại và nói rõ: dữ liệu của dịch vụ mất luôn khi Lưu; trước khi Lưu chỉ lấy lại được bằng Bỏ nháp (bỏ mọi thay đổi chưa lưu).
+   if(s&&window.confirm(`Xóa dịch vụ "${s.name||'Chưa đặt tên'}"${s.selected?' (đang nằm trong Dịch vụ chốt sử dụng)':''}?\n\nToàn bộ dữ liệu của dịch vụ này (đơn giá, đơn vị, số lượng, ghi chú) sẽ mất luôn. Khi bấm "Lưu dịch vụ nhà hàng", dịch vụ cũng bị xóa khỏi Google Sheets và không lấy lại được.\n\nTrước khi Lưu, bấm "Bỏ nháp" sẽ lấy lại dịch vụ này nhưng cũng bỏ mọi thay đổi chưa lưu khác.`)){const ids=$$('[data-svc]').map(c=>c.dataset.svc),i=ids.indexOf(targetId),near=ids[i+1]??ids[i-1];
    editDraft(d=>({...d,restaurantServices:d.restaurantServices.filter(x=>x.id!==targetId)}));
+   toast(`Đã xóa dịch vụ "${s.name||'Chưa đặt tên'}" khỏi bản nháp. Bấm "Lưu dịch vụ nhà hàng" để xóa hẳn trên Google Sheets.`);
    ($(near?`[data-action="svc-toggle"][data-id="${CSS.escape(near)}"]`:'[data-action="svc-new"]')||$('[data-action="svc-new"]'))?.focus()}break}
   case 'restaurant-discard':discardRestaurantDraft();break;
   case 'budget-target':openBudgetTarget();break;
