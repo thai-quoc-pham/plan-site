@@ -46,7 +46,7 @@ Nếu sửa mã Apps Script sau khi triển khai, vào **Triển khai → Quản
 
 ## Cách đồng bộ
 
-**Bắt buộc sau bản cập nhật xếp bàn (14/12/2026):** dán lại toàn bộ [apps-script/Code.gs](./apps-script/Code.gs), rồi **Triển khai → Quản lý các bản triển khai → Chỉnh sửa → Phiên bản mới → Triển khai** (giữ nguyên URL `/exec`). Bản này thêm hai tab **Bàn tiệc** và **Ràng buộc chỗ ngồi** (tổng cộng mười một tab); Apps Script tự tạo hai tab đó trong Sheet khi chưa có, bạn không cần tạo tay. Trước khi triển khai lại, website vẫn dùng bình thường nhưng các thay đổi danh sách bàn chỉ được giữ trên thiết bị này, chưa lên Sheet.
+**Bắt buộc sau bản cập nhật xếp bàn (14/12/2026):** dán lại toàn bộ [apps-script/Code.gs](./apps-script/Code.gs), rồi **Triển khai → Quản lý các bản triển khai → Chỉnh sửa → Phiên bản mới → Triển khai** (giữ nguyên URL `/exec`). Bản này thêm hai tab **Bàn tiệc** và **Ràng buộc chỗ ngồi** (tổng cộng chín tab); Apps Script tự tạo hai tab đó trong Sheet khi chưa có, bạn không cần tạo tay. Trước khi triển khai lại, website vẫn dùng bình thường nhưng các thay đổi danh sách bàn chỉ được giữ trên thiết bị này, chưa lên Sheet.
 
 Đừng giữ tab riêng nào tên **Bàn tiệc** hay **Ràng buộc chỗ ngồi** trong Sheet: tab trùng tên mà khác dòng tiêu đề sẽ bị website bỏ qua (không đọc, không ghi vào), các thay đổi danh sách bàn chỉ nằm trên máy và website báo “Danh sách bàn chưa lưu được lên Google Sheets” cho đến khi bạn đổi tên tab đó rồi bấm “Thử đồng bộ lại”. Tab trùng tên mà để trống thì Apps Script tự ghi dòng tiêu đề.
 
