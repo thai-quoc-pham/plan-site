@@ -304,6 +304,76 @@ const draftOf=(b,d)=>JSON.stringify({base:{restaurants:b[0],restaurantServices:b
   a=boot(base(),{[DKEY]:'không phải JSON'},{webAppUrl:FAKE});a.click('restaurant-save');assert.deepEqual(ops(a),[]);
 }
 
+// Giao diện tab Nhà hàng
+{
+  const FormData=class{constructor(form){this.form=form}entries(){return Object.entries(this.form.__data)}};
+  const opts={FormData,webAppUrl:FAKE};
+  const restForm=(name,extra={})=>({name,address:'',contact:'',phone:'',hall:'',tables:'',vat:'',note:'',...extra});
+  const svcForm=(name,extra={})=>({name,group:'Thực đơn',price:'1000',unit:'ban',qty:'',note:'',...extra});
+  const draftOf=a=>JSON.parse(a.store[DKEY]).draft;
+  const total=a=>/class="rest-total"><span>Tổng dự kiến<\/span><b>([^<]*)</.exec(a.html())[1];
+  let a=boot(base(),{},opts);a.click('tab',{key:'restaurant'});
+  assert.match(a.html(),/data-key="restaurant"[^>]*>[^]*?Nhà hàng/);assert.equal(a.store['wedding-planner-view-v1'],'restaurant');
+  assert.match(a.html(),/role="tablist"/);assert.match(a.html(),/role="tab"[^>]*aria-selected="true"[^>]*>Nhà trai/);assert.match(a.html(),/role="tab"[^>]*aria-selected="false"[^>]*>Nhà gái/);
+  assert.match(a.html(),/class="empty"/);assert.match(a.html(),/data-action="rest-new"/);assert.match(a.html(),/data-action="restaurant-save"[^>]*disabled/,'chưa có thay đổi thì nút Lưu bị khóa');
+  a=boot(base(),{'wedding-planner-view-v1':'restaurant'},opts);assert.match(a.html(),/Đã đủ|Thêm nhà hàng/);
+  // Giới hạn 5 nhà hàng mỗi bên
+  a=boot(base(),{},opts);a.click('tab',{key:'restaurant'});
+  for(let i=1;i<=5;i++)a.submit('rest','',restForm('NH '+i));
+  assert.equal(draftOf(a).restaurants.length,5);assert.match(a.html(),/data-action="rest-new"[^>]*disabled/);assert.match(a.html(),/Đã đủ 5 nhà hàng tham khảo cho bên này/);
+  a.submit('rest','',restForm('NH 6'));assert.equal(draftOf(a).restaurants.length,5,'chặn ở cả bộ xử lý');assert.match(a.toast(),/Đã đủ 5/);
+  a.click('rest-side',{side:'gai'});assert.doesNotMatch(a.html(),/data-action="rest-new"[^>]*disabled/);assert.match(a.html(),/aria-selected="true"[^>]*>Nhà gái/);
+  assert.deepEqual(ops(a),[],'nháp không sinh lệnh');
+  // Dịch vụ, chọn bằng bấm, tổng tiền
+  a=boot(base(),{},opts);a.click('tab',{key:'restaurant'});
+  a.submit('rest','',restForm('Nhà hàng A',{tables:'30',vat:'10'}));
+  const rid=draftOf(a).restaurants[0].id;
+  a.submit('rest-svc',rid+'|',svcForm('Thực đơn 8',{price:'2890000'}));
+  const sid=draftOf(a).restaurantServices[0].id;
+  assert.match(a.html(),new RegExp(`data-rest-zone="pool"[^]*data-svc="${sid}"[^]*data-rest-zone="chosen"`),'thẻ nằm ở bảng giá');
+  a.click('svc-toggle',{id:sid});
+  assert.match(a.html(),new RegExp(`data-rest-zone="chosen"[^]*data-svc="${sid}"`));assert.match(total(a),/95\.370\.000/,'đã cộng VAT 10%');assert.match(a.html(),/86\.700\.000/);
+  assert.match(a.html(),/aria-pressed="true"[^>]*aria-label="Bỏ chọn Thực đơn 8"/);assert.match(a.html(),/Có 2 thay đổi chưa lưu/);
+  a.click('svc-toggle',{id:sid});assert.match(total(a),/^0\s/);assert.match(a.html(),new RegExp(`data-rest-zone="pool"[^]*data-svc="${sid}"[^]*data-rest-zone="chosen"`));
+  assert.deepEqual(ops(a),[]);
+  // Kéo thả cho kết quả giống bấm
+  const zone=name=>({dataset:{restZone:name},classList:{marks:new Set(),add(c){this.marks.add(c)},remove(c){this.marks.delete(c)},contains(c){return this.marks.has(c)}}});
+  const target=(card,z)=>({closest:sel=>sel.includes('data-svc')?card:sel.includes('data-rest-zone')?z:null});
+  const dt={setData(){}};
+  let chosenZone=zone('chosen'),poolZone=zone('pool'),card={dataset:{svc:sid}};
+  a.fireDoc('dragstart',{target:target(card,null),dataTransfer:dt});
+  let prevented=0;a.fireDoc('dragover',{target:target(card,chosenZone),preventDefault(){prevented++}});assert.equal(prevented,1);
+  a.fireDoc('drop',{target:target(card,chosenZone),preventDefault(){}});
+  assert.match(total(a),/95\.370\.000/,'thả vào Dịch vụ chốt sử dụng = chọn');
+  a.fireDoc('dragstart',{target:target(card,null),dataTransfer:dt});a.fireDoc('drop',{target:target(card,poolZone),preventDefault(){}});
+  assert.match(total(a),/^0\s/,'thả về Bảng giá = bỏ chọn');
+  a.fireDoc('drop',{target:target(card,chosenZone),preventDefault(){}});assert.match(total(a),/^0\s/,'không kéo thì thả không làm gì');
+  assert.deepEqual(ops(a),[]);
+  // Thiếu số bàn thì báo bằng chữ
+  a.submit('rest','',restForm('Nhà hàng B'));const rb=draftOf(a).restaurants[1].id;a.click('rest-view',{id:rb});
+  a.submit('rest-svc',rb+'|',svcForm('Bàn tiệc',{price:'100'}));a.click('svc-toggle',{id:draftOf(a).restaurantServices.at(-1).id});
+  assert.match(a.html(),/Chưa nhập số bàn dự kiến nên dịch vụ tính theo bàn\/khách đang là 0/);
+  // Chốt: chỉ một nhà hàng mỗi bên
+  a.click('rest-choose');assert.equal((a.html().match(/data-chosen-badge/g)||[]).length,1);
+  a.click('rest-view',{id:rid});a.click('rest-choose');assert.equal((a.html().match(/data-chosen-badge/g)||[]).length,1);
+  assert.deepEqual(draftOf(a).restaurants.map(r=>r.chosen),[true,false]);assert.match(a.html(),/data-action="rest-choose"[^>]*aria-pressed="true"[^>]*>[^<]*(<[^>]*>)*[^<]*Bỏ chốt/);
+  // Thêm nhanh: dòng sai thì không thêm gì
+  const n0=draftOf(a).restaurantServices.length;
+  a.submit('rest-quick',rid,{lines:'Hoa; 500000; bàn; Trang trí\nSai; abc; bàn'});assert.equal(draftOf(a).restaurantServices.length,n0);assert.match(a.toast(),/Dòng 2/);
+  a.submit('rest-quick',rid,{lines:'Hoa; 500.000; bàn; Trang trí\nMC; 1000000; gói'});assert.equal(draftOf(a).restaurantServices.length,n0+2);
+  assert.deepEqual(ops(a),[],'toàn bộ thao tác chỉ ở nháp');
+  // Xóa nhà hàng: nói rõ xóa cả dịch vụ
+  let msg='';a.win.confirm=m=>{msg=m;return true};a.click('rest-delete');assert.match(msg,/cả \d+ dịch vụ/);
+  // Escape HTML
+  a=boot(base(),{},opts);a.click('tab',{key:'restaurant'});a.submit('rest','',restForm('<script>alert(1)</script>',{hall:'"><img onerror=x>'}));
+  assert.doesNotMatch(a.html(),/<script>alert/);assert.match(a.html(),/&lt;script&gt;alert/);assert.doesNotMatch(a.html(),/"><img/);
+  // Bấm Lưu: lệnh lên hàng đợi đúng một lần
+  a.click('restaurant-save');assert.deepEqual(ops(a).map(o=>o.type+':'+o.tab),['add:Nhà hàng']);
+  // Ba chiều kéo về bàn tiệc: gợi ý số bàn
+  const st=base();st.tables=[{id:'b1',code:'1',capacity:'',side:'trai',location:'',note:''},{id:'b2',code:'2',capacity:'',side:'trai',location:'',note:''}];
+  a=boot(st,{},opts);a.click('tab',{key:'restaurant'});a.submit('rest','',restForm('Nhà hàng C'));assert.match(a.html(),/Gợi ý 2 bàn theo tab Xếp bàn/);
+}
+
 (async()=>{
   // Mở trang: dữ liệu máy khác Sheet → lưu bản sao rồi lấy dữ liệu Sheet; không gửi gì
   const remoteState=base({bride:'Cô dâu trên Sheet'});remoteState.todos=[mkTodo('r1','Việc trên Sheet')];

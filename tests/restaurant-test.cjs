@@ -62,4 +62,12 @@ assert.equal(R.changeCount(state,d4),3);
 assert.equal(JSON.stringify(state),stateJson,'draftFrom là bản sao sâu');
 assert.equal(R.isDirty(R.draftFrom({}),{}),false);
 assert.deepEqual(R.UNITS,{ban:'/bàn',khach:'/khách',goi:'trọn gói',cai:'/cái'});assert.equal(R.GROUPS.length,7);
+// thêm nhanh
+{
+  const q=R.parseQuickLines('Thực đơn 8; 2.890.000; bàn; Thực đơn\n\nMC; 1000000; trọn gói\nBia; 420,000đ; Cái; Đồ uống\nTrang trí\n');
+  assert.deepEqual(q.bad,[]);
+  assert.deepEqual(q.items,[{name:'Thực đơn 8',price:2890000,unit:'ban',group:'Thực đơn'},{name:'MC',price:1000000,unit:'goi',group:''},{name:'Bia',price:420000,unit:'cai',group:'Đồ uống'},{name:'Trang trí',price:'',unit:'goi',group:''}]);
+  assert.deepEqual(R.parseQuickLines('Ok; 5; khách\n; 5; bàn\nSai giá; abc; bàn\nSai đơn vị; 5; mét').bad,[2,3,4]);
+  assert.deepEqual(R.parseQuickLines('').items,[]);
+}
 console.log('PASS: restaurant');

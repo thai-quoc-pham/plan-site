@@ -72,5 +72,20 @@
     return n;
   }
 
-  return { MAX_PER_SIDE, SIDES, UNITS, GROUPS, quantity, lineTotal, estimate, bySide, canAdd, choose, setSelected, suggestTables, draftFrom, isDirty, changeCount };
+  /** Thêm nhanh: mỗi dòng `Tên; Đơn giá; Đơn vị; Nhóm` (đơn vị bàn|khách|gói|cái, trống = trọn gói). Dòng sai: trả số dòng (tính từ 1), không thêm gì. */
+  const plain = t => String(t == null ? '' : t).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/\s+/g, ' ').trim();
+  const UNIT_WORDS = { ban: 'ban', khach: 'khach', goi: 'goi', 'tron goi': 'goi', cai: 'cai' };
+  function parseQuickLines(text) {
+    const items = [], bad = [];
+    String(text == null ? '' : text).split(/\r?\n/).forEach((line, i) => {
+      if (!line.trim()) return;
+      const [name = '', price = '', unit = '', group = ''] = line.split(';').map(x => x.trim());
+      const digits = price.replace(/[\s.,₫]|đ|vnd/gi, ''), u = plain(unit);
+      if (!name || (digits && !/^\d+$/.test(digits)) || (u && !UNIT_WORDS[u])) { bad.push(i + 1); return; }
+      items.push({ name, price: digits ? Number(digits) : '', unit: u ? UNIT_WORDS[u] : 'goi', group });
+    });
+    return { items, bad };
+  }
+
+  return { parseQuickLines, MAX_PER_SIDE, SIDES, UNITS, GROUPS, quantity, lineTotal, estimate, bySide, canAdd, choose, setSelected, suggestTables, draftFrom, isDirty, changeCount };
 });
