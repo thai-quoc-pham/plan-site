@@ -19,17 +19,20 @@ const base=()=>({version:2,meta:{bride:'A',groom:'B',weddingDate:'2027-03-16',ve
 const empty=()=>({version:2,meta:{bride:'',groom:'',weddingDate:'',venue:'',tableSize:10,budgetTarget:''},schedule:[],todos:[],budget:[],guestGroups:[]});
 const netError=()=>Object.assign(new TypeError('Failed to fetch'),{transient:true});
 let srv,local,notices,remotes,infos;
+const NEW_TABS=['Bàn tiệc','Ràng buộc chỗ ngồi'];
+// Code.gs cũ chỉ trả 7 tab: bỏ hai tab mới khỏi matrices khi srv.oldCodeGs.
+const matricesOut=()=>{const m=schema.matrixFor(schema.stateFromRows(srv.rows,base()));if(srv.oldCodeGs)NEW_TABS.forEach(t=>delete m[t]);return m};
 function serverPost({ops}){
   srv.bodies.push(ops);
   const fresh=ops.filter(op=>!srv.cache.has(op.opId));
   const {rows,results}=schema.applyOps(srv.rows,fresh);
   srv.rows=rows;ops.forEach(op=>srv.cache.add(op.opId));
   const status=new Map(results.map(r=>[r.opId,r.status]));
-  return {ok:true,results:ops.map(op=>({opId:op.opId,status:status.get(op.opId)||'duplicate'})),matrices:schema.matrixFor(schema.stateFromRows(srv.rows,base()))};
+  return {ok:true,results:ops.map(op=>({opId:op.opId,status:status.get(op.opId)||'duplicate'})),matrices:matricesOut()};
 }
 async function call(method,body){
   await null;
-  if(method==='GET'){srv.gets++;return {ok:true,matrices:schema.matrixFor(schema.stateFromRows(srv.rows,base()))}}
+  if(method==='GET'){srv.gets++;return {ok:true,matrices:matricesOut()}}
   srv.posts++;body=JSON.parse(JSON.stringify(body));
   const hook=srv.hook;srv.hook=null;hook?.();
   if(srv.failBefore>0){srv.failBefore--;throw netError()}
@@ -212,4 +215,71 @@ test('14. chưa cấu hình URL: lưu lệnh trên máy, báo chưa triển khai
   const s=await setup();s.connected=false;root.SHEET_CONFIG.webAppUrl='';
   try{edit(s,st=>{st.todos[0].title='X'})}finally{root.SHEET_CONFIG.webAppUrl=URL_}
   assert.match(last()[0],/Chưa triển khai Apps Script/);assert.equal(queued().length,1);
+});
+
+const HOLD='Danh sách bàn chưa lưu được lên Google Sheets: cần dán Code.gs mới và triển khai Phiên bản mới.';
+const tableOp=(id,opId='h'+id)=>({opId,type:'add',tab:'Bàn tiệc',id,row:[id,'B'+id,10,'chung','','',1]});
+const todoOp=(id,opId='k'+id)=>({opId,type:'add',tab:'Công việc',id,row:[id,'Mới '+id,'Khác','normal','','','open','','']});
+const seed=ops=>memory.set(OPS_KEY,JSON.stringify(ops));
+
+test('17. Code.gs cũ (thiếu tab Bàn tiệc): lệnh Bàn tiệc đứng trước vẫn ở hàng đợi, lệnh khác được gửi, trạng thái cuối là HOLD',async()=>{
+  const s=await setup({before:()=>{srv.oldCodeGs=true;seed([tableOp('b1'),todoOp('t9')])}});
+  assert.equal(s.heldCount(),1);assert.equal(s.sendableCount(),1);
+  await s.flush();
+  assert.equal(srv.posts,1);assert.deepEqual(srv.bodies[0].map(op=>op.tab),['Công việc']);
+  assert.deepEqual(queued().map(op=>op.tab),['Bàn tiệc']);
+  assert.deepEqual(last(),[HOLD,true]);
+});
+
+test('18. chỉ còn lệnh bị giữ: flush không gọi POST, kick không hẹn giờ, báo HOLD',async()=>{
+  const s=await setup({before:()=>{srv.oldCodeGs=true;seed([tableOp('b1')])}});
+  assert.deepEqual(last(),[HOLD,true]);
+  await s.flush();assert.equal(srv.posts,0);
+  s.kick();assert.equal(s.timer,null);assert.deepEqual(last(),[HOLD,true]);
+  assert.equal(s.sendableCount(),0);assert.equal(s.pendingCount(),1);
+});
+
+test('19. Code.gs mới trả đủ tab: lệnh bị giữ được gửi, hàng đợi rỗng',async()=>{
+  const s=await setup({before:()=>{srv.oldCodeGs=true;seed([tableOp('b1')])}});
+  assert.equal(srv.posts,0);
+  srv.oldCodeGs=false;
+  local=await s.connect();
+  assert.equal(s.heldCount(),0);await s.flush();
+  assert.equal(srv.posts,1);assert.deepEqual(srv.bodies[0].map(op=>op.tab),['Bàn tiệc']);assert.deepEqual(queued(),[]);
+});
+
+test('20. view vẫn hiện bàn từ lệnh bị giữ; flushOnExit không gửi lệnh bị giữ',async()=>{
+  const s=await setup({before:()=>{srv.oldCodeGs=true;seed([tableOp('b1')])}});
+  assert.deepEqual(s.view().tables.map(t=>t.id),['b1']);
+  s.flushOnExit();assert.equal(fetches.length,0);
+  seed([tableOp('b1'),todoOp('t9')]);s.flushOnExit();
+  assert.equal(fetches.length,1);assert.deepEqual(JSON.parse(fetches[0].options.body).ops.map(op=>op.tab),['Công việc']);
+});
+
+test('21. hiện số chờ gửi chỉ đếm lệnh gửi được',async()=>{
+  const s=await setup({before:()=>{srv.oldCodeGs=true}});
+  s.enqueue([tableOp('b1'),todoOp('t9')]);
+  assert.match(last()[0],/Chưa đồng bộ: 1 thay đổi/);
+});
+
+test('22. triển khai lại Code.gs khi chỉ còn lệnh bị giữ: retryNow tải lại Sheet (GET) rồi gửi lệnh, hàng đợi rỗng',async()=>{
+  const s=await setup({before:()=>{srv.oldCodeGs=true;seed([tableOp('b1')])}});
+  assert.deepEqual(last(),[HOLD,true]);assert.equal(srv.posts,0);
+  srv.oldCodeGs=false;   // người dùng dán Code.gs mới và triển khai Phiên bản mới
+  await s.retryNow();
+  assert.equal(srv.gets,1);assert.equal(srv.posts,1);assert.deepEqual(srv.bodies[0].map(op=>op.tab),['Bàn tiệc']);
+  assert.deepEqual(queued(),[]);assert.equal(s.heldCount(),0);assert.ok(remotes.length>=1,'giao diện nhận bản Sheet mới');
+  assert.match(last()[0],/✓ Đã đồng bộ lúc/);assert.equal(last()[1],false);
+});
+
+test('23. chỉ còn lệnh bị giữ, Code.gs vẫn cũ: retryNow tải lại 1 lần, không POST, vẫn báo HOLD; GET lỗi mạng thì hẹn thử lại',async()=>{
+  const s=await setup({before:()=>{srv.oldCodeGs=true;seed([tableOp('b1')])}});
+  await s.retryNow();
+  assert.equal(srv.gets,1);assert.equal(srv.posts,0);assert.deepEqual(last(),[HOLD,true]);assert.equal(queued().length,1);
+  const call0=s.call;let failed=0;s.call=async(m,b)=>{if(m==='GET'&&!failed++)throw netError();return call0(m,b)};
+  await s.retryNow();
+  assert.equal(timerMs(s),2000);assert.match(last()[0],/Mất kết nối · thử lại sau 2 giây · chờ gửi 1 thay đổi/);
+  srv.oldCodeGs=false;
+  const t=timers.get(s.timer);timers.delete(s.timer);t.fn();await new Promise(r=>setTimeout(r,0));await new Promise(r=>setTimeout(r,0));
+  assert.equal(srv.posts,1);assert.deepEqual(queued(),[]);
 });

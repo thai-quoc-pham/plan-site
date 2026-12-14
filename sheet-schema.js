@@ -12,9 +12,13 @@
     'Công việc': ['ID', 'Công việc', 'Danh mục', 'Ưu tiên', 'Hạn', 'Phụ trách', 'Trạng thái', 'Ghi chú', 'Nguồn'],
     'Nhóm khách': ['ID', 'Tên nhóm', 'Thứ tự'],
     'Khách mời': ['ID', 'ID nhóm', 'Họ tên', 'Số điện thoại', 'Người đi cùng', 'Xác nhận', 'Đã đến', 'Bàn', 'Đã gửi thiệp', 'Ghi chú'],
-    'Ngân sách': ['ID', 'Khoản chi', 'Danh mục', 'Dự trù (VND)', 'Thực tế (VND)', 'Đã thanh toán (VND)', 'Nhà cung cấp', 'Hạn', 'Ghi chú']
+    'Ngân sách': ['ID', 'Khoản chi', 'Danh mục', 'Dự trù (VND)', 'Thực tế (VND)', 'Đã thanh toán (VND)', 'Nhà cung cấp', 'Hạn', 'Ghi chú'],
+    'Bàn tiệc': ['ID', 'Mã bàn', 'Sức chứa', 'Phía', 'Vị trí', 'Ghi chú', 'Thứ tự'],
+    'Ràng buộc chỗ ngồi': ['ID', 'Khách A', 'Khách B', 'Loại']
   };
   const names = Object.keys(dataColumns);
+  // Tab có thể chưa có trên Sheet cũ: thiếu thì coi như rỗng (không báo "Thiếu tab").
+  const optionalTabs = ['Bàn tiệc', 'Ràng buộc chỗ ngồi'];
   // Tab con → tab cha (cột 1 của tab con là ID dòng ở tab cha).
   const parents = {'Checklist': 'Lịch trình', 'Khách mời': 'Nhóm khách'};
   const columns = Object.fromEntries(names.map(name => [name, ['STT', ...dataColumns[name]]]));
@@ -40,18 +44,23 @@
     'Công việc': state.todos.map(x => [x.id, x.title, x.category, x.priority, x.due, x.assignee, x.status, x.notes, x.origin].map(cell)),
     'Nhóm khách': state.guestGroups.map((g, i) => [cell(g.id), cell(g.name), i + 1]),
     'Khách mời': state.guestGroups.flatMap(g => g.guests.map(p => [cell(p.id), cell(g.id), cell(p.name), cell(p.phone), number(p.plus), p.rsvp || 'pending', number(p.checkedCount), cell(p.table), !!p.invited, cell(p.note)])),
-    'Ngân sách': state.budget.map(x => [cell(x.id), cell(x.name), cell(x.category), optionalMoney(x.estimate), optionalMoney(x.actual), optionalMoney(x.paid), cell(x.vendor), cell(x.due), cell(x.note)])
+    'Ngân sách': state.budget.map(x => [cell(x.id), cell(x.name), cell(x.category), optionalMoney(x.estimate), optionalMoney(x.actual), optionalMoney(x.paid), cell(x.vendor), cell(x.due), cell(x.note)]),
+    'Bàn tiệc': (state.tables || []).map((t, i) => [cell(t.id), cell(t.code), cell(t.capacity), cell(t.side), cell(t.location), cell(t.note), i + 1]),
+    'Ràng buộc chỗ ngồi': (state.seatRules || []).map(r => [cell(r.id), cell(r.a), cell(r.b), cell(r.kind)])
   });
   const matrixFor = state => Object.fromEntries(names.map(name => [name, [columns[name], ...rowsFor(state)[name].map((row, index) => [index + 1, ...row])]]));
   function parse(matrices, fallback) {
     const body = name => {
       const rows = matrices[name];
+      if (optionalTabs.includes(name) && (!Array.isArray(rows) || !rows.length)) return [];
       if (!Array.isArray(rows) || !rows.length) throw Error(`Thiếu tab ${name}.`);
       const hasSerial = str(rows[0][0]) === 'STT';
       const expected = hasSerial ? columns[name] : dataColumns[name];
-      if (expected.some((h, i) => str(rows[0][i]) !== h)) throw Error(`Sai tên cột trong tab ${name}.`);
+      const lenient = optionalTabs.includes(name);   // tab mới: tiêu đề sai coi như rỗng, dòng thiếu ID bị bỏ (không chặn tải)
+      if (expected.some((h, i) => str(rows[0][i]) !== h)) { if (lenient) return []; throw Error(`Sai tên cột trong tab ${name}.`); }
       return rows.slice(1).map(row => hasSerial ? row.slice(1) : row).filter((row, index) => {
         if (str(row[0]).trim()) return true;
+        if (lenient) return false;
         if (row.slice(1).some(v => v !== false && str(v).trim() !== '')) throw Error(`Tab ${name}, dòng ${index+2}: thiếu ID/khóa ở cột A.`);
         return false;
       });
@@ -66,7 +75,10 @@
     const groups = new Map(guestGroups.map(g => [g.id, g]));
     for (const r of body('Khách mời')) { const group = groups.get(str(r[1])); if (!group) throw Error(`Khách mời có ID nhóm không tồn tại: ${str(r[1])}`); group.guests.push({id:str(r[0]), name:str(r[2]), phone:str(r[3]), plus:number(r[4]), rsvp:str(r[5]) || 'pending', checkedCount:number(r[6]), table:str(r[7]), invited:bool(r[8]), note:str(r[9])}); }
     const budget = body('Ngân sách').map(r => ({id:str(r[0]), name:str(r[1]), category:str(r[2]), estimate:optionalMoney(r[3]), actual:optionalMoney(r[4]), paid:optionalMoney(r[5]), vendor:str(r[6]), due:day(r[7]), note:str(r[8])}));
-    return {version:2, meta, schedule, todos, budget, guestGroups};
+    // Bàn tiệc: sức chứa trống hoặc số nguyên ≥ 1 (trống = dùng meta.tableSize); phía lạ → 'chung'; sắp theo Thứ tự.
+    const tables = body('Bàn tiệc').map((r, i) => ({id:str(r[0]), code:str(r[1]), capacity:typeof r[2] !== 'boolean' && str(r[2]).trim() !== '' && Number.isFinite(Number(r[2])) && Number(r[2]) >= 1 ? Math.floor(Number(r[2])) : '', side:['trai', 'gai', 'chung'].includes(str(r[3]).trim()) ? str(r[3]).trim() : 'chung', location:str(r[4]), note:str(r[5]), order:number(r[6]) || i + 1})).sort((a, b) => a.order - b.order).map(({order, ...t}) => t);
+    const seatRules = body('Ràng buộc chỗ ngồi').map(r => ({id:str(r[0]), a:str(r[1]).trim(), b:str(r[2]).trim(), kind:str(r[3]).trim()})).filter(r => r.a && r.b && r.a !== r.b && ['cung', 'khac'].includes(r.kind));
+    return {version:2, meta, schedule, todos, budget, guestGroups, tables, seatRules};
   }
   // ---- Lệnh theo ID: mỗi dòng có ID ở cột 0 (tab Cài đặt: cột Khóa); tab con có ID dòng cha ở cột 1. ----
   // {opId, type:'add', tab, id, row} | {opId, type:'update', tab, id, fields:{tên cột: giá trị}} | {opId, type:'delete', tab, id}
@@ -154,5 +166,5 @@
     return {rows: out, results};
   }
   const stateFromRows = (rows, fallback) => parse(Object.fromEntries(names.map(tab => [tab, [columns[tab], ...rows[tab].map((row, index) => [index + 1, ...row])]])), fallback);
-  return {columns, dataColumns, names, parents, rowsFor, matrixFor, parse, diffRows, compactOps, applyOps, stateFromRows};
+  return {columns, dataColumns, names, optionalTabs, parents, rowsFor, matrixFor, parse, diffRows, compactOps, applyOps, stateFromRows};
 });

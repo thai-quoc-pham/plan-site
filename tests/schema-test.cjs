@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict');
 const schema=require('../sheet-schema.js');
-const state={version:2,meta:{bride:'A',groom:'B',weddingDate:'2027-03-16',venue:'Hội trường',tableSize:10},schedule:[{id:'e1',date:'2027-03-16',start:'09:00',end:'10:00',title:'Lễ cưới',kind:'Tiệc cưới',venue:'Sảnh',owner:'MC',status:'planned',notes:'Ghi chú',major:true,tasks:[{id:'c1',title:'Đón khách',done:true}]}],todos:[{id:'t1',title:'In thiệp',category:'Thiệp',priority:'high',due:'2027-03-01',assignee:'A',status:'doing',notes:'Gấp',origin:'test'}],guestGroups:[{id:'g1',name:'Nhà gái',guests:[{id:'p1',name:'Khách A',phone:'0123',plus:2,rsvp:'yes',checkedCount:1,table:'VIP1',invited:true,note:'Ăn chay'}]}],budget:[{id:'b1',name:'Nhà hàng',category:'Tiệc cưới',estimate:1000000,actual:900000,paid:300000,vendor:'ABC',due:'2027-03-10',note:'Đã cọc'}]};
+const state={version:2,meta:{bride:'A',groom:'B',weddingDate:'2027-03-16',venue:'Hội trường',tableSize:10},schedule:[{id:'e1',date:'2027-03-16',start:'09:00',end:'10:00',title:'Lễ cưới',kind:'Tiệc cưới',venue:'Sảnh',owner:'MC',status:'planned',notes:'Ghi chú',major:true,tasks:[{id:'c1',title:'Đón khách',done:true}]}],todos:[{id:'t1',title:'In thiệp',category:'Thiệp',priority:'high',due:'2027-03-01',assignee:'A',status:'doing',notes:'Gấp',origin:'test'}],guestGroups:[{id:'g1',name:'Nhà gái',guests:[{id:'p1',name:'Khách A',phone:'0123',plus:2,rsvp:'yes',checkedCount:1,table:'VIP1',invited:true,note:'Ăn chay'}]}],budget:[{id:'b1',name:'Nhà hàng',category:'Tiệc cưới',estimate:1000000,actual:900000,paid:300000,vendor:'ABC',due:'2027-03-10',note:'Đã cọc'}],tables:[{id:'tb1',code:'01',capacity:'',side:'trai',location:'Gần sân khấu',note:'VIP'},{id:'tb2',code:'B2',capacity:12,side:'gai',location:'',note:''},{id:'tb3',code:'3',capacity:8,side:'chung',location:'Cửa sổ',note:'Trẻ em'}],seatRules:[{id:'r1',a:'p1',b:'p9',kind:'cung'},{id:'r2',a:'p1',b:'p8',kind:'khac'}]};
 const parsed=schema.parse(schema.matrixFor(state),state);
 assert.deepEqual(JSON.parse(JSON.stringify(parsed)),state);
 const legacy=Object.fromEntries(schema.names.map(name=>[name,[schema.dataColumns[name],...schema.rowsFor(state)[name]]]));
@@ -21,4 +21,27 @@ assert.equal(schema.parse(schema.matrixFor(noDate),state).meta.weddingDate,'');
 const isoMatrix=schema.matrixFor(state);const wd=isoMatrix['Cài đặt'].find(r=>r[1]==='weddingDate');wd[2]='2027-03-16T05:00:00.000Z';
 isoMatrix['Công việc'][1][5]='2027-01-02T05:00:00.000Z';
 const fromIso=schema.parse(isoMatrix,state);assert.equal(fromIso.meta.weddingDate,'2027-03-16');assert.equal(fromIso.todos[0].due,'2027-01-02');
+// Hai tab mới: thiếu tab thì parse vẫn chạy; dòng sai được làm sạch.
+const {tables:_t,seatRules:_r,...plain}=state;
+const noNew=schema.matrixFor(plain);delete noNew['Bàn tiệc'];delete noNew['Ràng buộc chỗ ngồi'];
+const pn=schema.parse(noNew,plain);assert.deepEqual(pn.tables,[]);assert.deepEqual(pn.seatRules,[]);
+assert.deepEqual(schema.optionalTabs,['Bàn tiệc','Ràng buộc chỗ ngồi']);assert.equal(schema.names.length,9);
+assert.ok(!('Bàn tiệc' in schema.parents)&&!('Ràng buộc chỗ ngồi' in schema.parents));
+assert.deepEqual(schema.dataColumns['Bàn tiệc'],['ID','Mã bàn','Sức chứa','Phía','Vị trí','Ghi chú','Thứ tự']);
+assert.deepEqual(schema.dataColumns['Ràng buộc chỗ ngồi'],['ID','Khách A','Khách B','Loại']);
+const noGuests=schema.matrixFor(state);delete noGuests['Khách mời'];assert.throws(()=>schema.parse(noGuests,state),/Thiếu tab Khách mời/);
+const dirty=schema.matrixFor(state);
+// [STT, ID, Mã bàn, Sức chứa, Phía, Vị trí, Ghi chú, Thứ tự]
+dirty['Bàn tiệc']=[dirty['Bàn tiệc'][0],[1,'t0','A',0,'x','','',4],[2,'t1','B','abc','trai','','',3],[3,'t2','C',-3,'gai','','',2],[4,'t3','D',7.8,'xyz','','',1]];
+assert.deepEqual(schema.parse(dirty,state).tables.map(t=>[t.id,t.capacity,t.side]),[['t3',7,'chung'],['t2','','gai'],['t1','','trai'],['t0','','chung']]);
+dirty['Bàn tiệc']=[dirty['Bàn tiệc'][0],[1,'',  'A','','','',1],[2,'ok','B','Infinity','','',2],[3,'ok2','C',true,'','',3],[4,'ok3','D',Infinity,'','',4]];
+assert.deepEqual(schema.parse(dirty,state).tables.map(t=>[t.id,t.capacity]),[['ok',''],['ok2',''],['ok3','']]);
+const badHead=schema.matrixFor(state);for(const t of ['Bàn tiệc','Ràng buộc chỗ ngồi']){badHead[t][0]=[...badHead[t][0]];badHead[t][0][2]='Sai';}
+assert.deepEqual([schema.parse(badHead,state).tables,schema.parse(badHead,state).seatRules],[[],[]]);
+const noIdRule=schema.matrixFor(state);noIdRule['Ràng buộc chỗ ngồi'].push([9,'','p1','p2','cung']);
+assert.deepEqual(schema.parse(noIdRule,state).seatRules.map(r=>r.id),['r1','r2']);
+const badRules=schema.matrixFor(state);
+// [STT, ID, Khách A, Khách B, Loại]
+badRules['Ràng buộc chỗ ngồi']=[badRules['Ràng buộc chỗ ngồi'][0],[1,'a','p1','p2','cung'],[2,'b','p1','p2','la'],[3,'c','','p2','cung'],[4,'d','p3','p3','khac']];
+assert.deepEqual(schema.parse(badRules,state).seatRules,[{id:'a',a:'p1',b:'p2',kind:'cung'}]);
 console.log('PASS: roundtrip, thêm/sửa dữ liệu của 5 phần và checklist');
