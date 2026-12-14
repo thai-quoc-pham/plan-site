@@ -253,6 +253,57 @@ app=boot(tst2,{},{webAppUrl:FAKE,navigator:{locks:{request:(n,o,cb)=>{grant=cb;r
 app.click('complete-todo',{id:'t1'});grant({name:'wedding-planner-sync'});
 assert.deepEqual(ops(app).map(o=>o.id),['t1']);
 
+// Tab Nhà hàng (nháp): chỉ Lưu mới sinh lệnh
+const DKEY='wedding-planner-restaurant-draft-v1';
+const mkRest=(id,side,extra={})=>({id,side,name:'NH '+id,address:'',contact:'',phone:'',hall:'',tables:30,vat:10,chosen:false,note:'',...extra});
+const mkSvc=(id,restaurantId,extra={})=>({id,restaurantId,name:'DV '+id,group:'Thực đơn',price:1000,unit:'ban',qty:'',selected:false,note:'',...extra});
+const withRest=(restaurants,restaurantServices)=>({...base(),restaurants,restaurantServices});
+const draftOf=(b,d)=>JSON.stringify({base:{restaurants:b[0],restaurantServices:b[1]},draft:{restaurants:d[0],restaurantServices:d[1]}});
+{
+  // nháp có sẵn: tải trang không sinh lệnh; Lưu sinh đúng lệnh thêm; xóa khóa nháp
+  let a=boot(base(),{[DKEY]:draftOf([[],[]],[[mkRest('n1','trai')],[mkSvc('s1','n1',{selected:true})]])},{webAppUrl:FAKE});
+  assert.deepEqual(ops(a),[],'nháp không sinh lệnh');assert.deepEqual(JSON.parse(a.store[KEY]).restaurants,[],'nháp không đổi state');
+  a.fire('beforeunload',{preventDefault(){this.prevented=true}});
+  const ev={prevented:false,preventDefault(){this.prevented=true}};a.fire('beforeunload',ev);assert.equal(ev.prevented,true,'nháp chưa lưu: hỏi trước khi rời trang');
+  a.click('restaurant-save');
+  assert.deepEqual(ops(a).map(o=>o.type+':'+o.tab+':'+o.id),['add:Nhà hàng:n1','add:Dịch vụ nhà hàng:s1']);
+  assert.equal(a.store[DKEY],undefined,'Lưu xong xóa nháp');assert.equal(JSON.parse(a.store[KEY]).restaurants[0].id,'n1');assert.match(a.toast(),/Đã lưu dịch vụ nhà hàng/);
+  // Bỏ nháp: không lệnh, mất nháp; Hủy confirm thì còn
+  a=boot(base(),{[DKEY]:draftOf([[],[]],[[mkRest('n1','trai')],[]])},{webAppUrl:FAKE});
+  a.win.confirm=()=>false;a.click('restaurant-discard');assert.ok(a.store[DKEY]);
+  a.win.confirm=()=>true;a.click('restaurant-discard');assert.equal(a.store[DKEY],undefined);assert.deepEqual(ops(a),[]);
+  // Không có thay đổi: beforeunload không hỏi, Lưu không làm gì
+  a=boot(base(),{[DKEY]:draftOf([[],[]],[[],[]])},{webAppUrl:FAKE});
+  const ev2={prevented:false,preventDefault(){this.prevented=true}};a.fire('beforeunload',ev2);assert.equal(ev2.prevented,false);
+  a.click('restaurant-save');assert.deepEqual(ops(a),[]);
+  // Gộp ba chiều: nháp đổi tên, Sheet (state hiện tại) đổi sảnh trong lúc soạn nháp
+  const r0=mkRest('n1','trai',{name:'A',hall:'Ruby'});
+  a=boot(withRest([{...r0,hall:'Diamond'}],[]),{[DKEY]:draftOf([[r0],[]],[[{...r0,name:'B'}],[]])},{webAppUrl:FAKE});
+  a.click('restaurant-save');
+  const saved=JSON.parse(a.store[KEY]).restaurants[0];assert.equal(saved.name,'B');assert.equal(saved.hall,'Diamond');
+  assert.deepEqual(ops(a).map(o=>[o.type,o.id,o.fields]),[['update','n1',{'Tên nhà hàng':'B'}]]);
+  // Dòng bị xóa trên Sheet mà nháp sửa: không tạo lại, báo bằng toast
+  a=boot(base(),{[DKEY]:draftOf([[r0],[]],[[{...r0,name:'B'}],[]])},{webAppUrl:FAKE});
+  a.click('restaurant-save');assert.deepEqual(ops(a),[]);assert.deepEqual(JSON.parse(a.store[KEY]).restaurants,[]);assert.match(a.toast(),/1 thay đổi bỏ qua vì dòng đã bị xóa trên Google Sheets/);
+  // Xóa nhà hàng có 4 dịch vụ: đúng 1 lệnh xóa, không hỏi
+  const svcs=[1,2,3,4].map(i=>mkSvc('s'+i,'n1'));
+  a=boot(withRest([r0],svcs),{[DKEY]:draftOf([[r0],svcs],[[],[]])},{webAppUrl:FAKE});
+  let asked=0;a.win.confirm=()=>{asked++;return true};a.click('restaurant-save');
+  assert.deepEqual(ops(a).map(o=>o.type+':'+o.tab+':'+o.id),['delete:Nhà hàng:n1']);assert.equal(asked,0);assert.deepEqual(JSON.parse(a.store[KEY]).restaurantServices,[]);
+  // Xóa 4 dịch vụ lẻ: hỏi xác nhận; Hủy thì không lệnh và còn nháp; Đồng ý thì gửi cả 4 lệnh xóa
+  const keep=[r0],draftSvcs=[];
+  a=boot(withRest(keep,svcs),{[DKEY]:draftOf([keep,svcs],[keep,draftSvcs])},{webAppUrl:FAKE});
+  asked=0;a.win.confirm=m=>{asked++;return false};a.click('restaurant-save');
+  assert.equal(asked,1);assert.deepEqual(ops(a),[]);assert.ok(a.store[DKEY]);
+  a.win.confirm=m=>{asked++;assert.match(m,/Lưu sẽ xóa 4 dòng trên Google Sheets/);return true};a.click('restaurant-save');
+  assert.deepEqual(ops(a).map(o=>o.type),['delete','delete','delete','delete']);assert.equal(a.store[DKEY],undefined);
+  // Dữ liệu từ Sheet (storage từ tab khác) không đụng nháp
+  a=boot(base(),{[DKEY]:draftOf([[],[]],[[mkRest('n1','trai')],[]])},{webAppUrl:FAKE});
+  a.store[KEY]=JSON.stringify(withRest([mkRest('z','gai')],[]));a.fire('storage',{key:KEY,newValue:a.store[KEY]});assert.ok(a.store[DKEY]);
+  // Nháp hỏng: bỏ qua, không lỗi
+  a=boot(base(),{[DKEY]:'không phải JSON'},{webAppUrl:FAKE});a.click('restaurant-save');assert.deepEqual(ops(a),[]);
+}
+
 (async()=>{
   // Mở trang: dữ liệu máy khác Sheet → lưu bản sao rồi lấy dữ liệu Sheet; không gửi gì
   const remoteState=base({bride:'Cô dâu trên Sheet'});remoteState.todos=[mkTodo('r1','Việc trên Sheet')];
