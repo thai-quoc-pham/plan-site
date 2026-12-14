@@ -255,7 +255,7 @@ test('tab mới trùng tên tab riêng của người dùng (khác tiêu đề):
   reset();data['Bàn tiệc']=[['Bàn','Khách','Ghi chú'],['1','Anh Ba','']];data['Ràng buộc chỗ ngồi']=[];
   const before=JSON.stringify(data['Bàn tiệc']),sheet=sheets['Bàn tiệc'];
   const result=get();assert.equal(result.ok,true);
-  assert.deepEqual(Object.keys(result.matrices).sort(),schema.names.filter(name=>name!=='Bàn tiệc').sort(),'7 tab cũ + Ràng buộc chỗ ngồi');
+  assert.deepEqual(Object.keys(result.matrices).sort(),schema.names.filter(name=>!['Bàn tiệc','Nhà hàng','Dịch vụ nhà hàng'].includes(name)).sort(),'7 tab cũ + Ràng buộc chỗ ngồi');
   assert.equal(JSON.stringify(data['Bàn tiệc']),before,'GET không ghi vào tab của người dùng');
   const r=post({ops:[op('add','Bàn tiệc','b1',{row:tableRow('b1','1',10,1)}),op('update','Bàn tiệc','1',{fields:{'Mã bàn':'2'}}),op('delete','Bàn tiệc','1'),op('add','Công việc','t9',{row:todoRow('t9','Mới')})]});
   assert.equal(r.ok,true);assert.deepEqual(r.results.map(x=>x.status),['rejected','rejected','rejected','ok']);

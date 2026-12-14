@@ -8,7 +8,7 @@ const todo=(id,title,status='open')=>({id,title,category:'Khác',priority:'norma
 const event=(id,tasks=[])=>({id,date:'2027-03-16',start:'09:00',end:'',title:'Sự kiện '+id,kind:'',venue:'',owner:'',status:'planned',notes:'',major:false,tasks});
 const base=()=>({version:2,meta:{bride:'A',groom:'B',weddingDate:'2027-03-16',venue:'',tableSize:10,budgetTarget:''},
   schedule:[event('e1',[{id:'c1',title:'Đón khách',done:false}])],todos:[todo('t1','Việc 1'),todo('t2','Việc 2')],budget:[],
-  guestGroups:[{id:'g1',name:'Nhà trai',guests:[guest('p1','An'),guest('p2','Bình')]},{id:'g2',name:'Nhà gái',guests:[]}],tables:[],seatRules:[]});
+  guestGroups:[{id:'g1',name:'Nhà trai',guests:[guest('p1','An'),guest('p2','Bình')]},{id:'g2',name:'Nhà gái',guests:[]}],tables:[],seatRules:[],restaurants:[],restaurantServices:[]});
 const strip=ops=>ops.map(({opId,...op})=>op);
 const diff=(a,b,opts)=>diffRows(rowsFor(a),rowsFor(b),opts);
 
@@ -132,4 +132,19 @@ test('hai tab mới: add/update/delete theo ID; đổi thứ tự bàn chỉ s�
     {type:'add',tab:'Bàn tiệc',id:'x3',row:['x3','03','','chung','','',3]},
     {type:'add',tab:'Ràng buộc chỗ ngồi',id:'r2',row:['r2','p1','p2','khac']},
     {type:'delete',tab:'Ràng buộc chỗ ngồi',id:'r1'}]);
+});
+
+test('nhà hàng: xóa cha chỉ sinh 1 lệnh xóa; thêm rồi xóa cha chưa gửi bỏ luôn dịch vụ con; missing-parent',()=>{
+  const rest=(id)=>({id,side:'trai',name:'NH '+id,address:'',contact:'',phone:'',hall:'',tables:30,vat:10,chosen:false,note:''});
+  const svc=(id,rid)=>({id,restaurantId:rid,name:'DV '+id,group:'',price:1000,unit:'ban',qty:'',selected:true,note:''});
+  const a=base();a.restaurants=[rest('r1')];a.restaurantServices=[svc('s1','r1'),svc('s2','r1'),svc('s3','r1')];
+  const b=structuredClone(a);b.restaurants=[];b.restaurantServices=[];
+  assert.deepEqual(strip(diff(a,b)),[{type:'delete',tab:'Nhà hàng',id:'r1'}]);
+  const ops=[{opId:'a',type:'add',tab:'Nhà hàng',id:'r9',row:['r9','trai','X','','','','','','',false,'',1]},
+    {opId:'b',type:'add',tab:'Dịch vụ nhà hàng',id:'s9',row:['s9','r9','Y','',1,'ban','',true,'',1]},
+    {opId:'c',type:'delete',tab:'Nhà hàng',id:'r9'}];
+  assert.deepEqual(compactOps(ops),[]);
+  const {results}=applyOps(rowsFor(base()),[{opId:'z',type:'add',tab:'Dịch vụ nhà hàng',id:'s1',row:['s1','khong-co','Y','',1,'ban','',true,'',1]}]);
+  assert.equal(results[0].status,'missing-parent');
+  const {rows}=applyOps(rowsFor(a),[{opId:'d',type:'delete',tab:'Nhà hàng',id:'r1'}]);assert.deepEqual(rows['Dịch vụ nhà hàng'],[]);
 });
