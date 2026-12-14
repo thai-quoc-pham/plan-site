@@ -468,6 +468,17 @@ a { color: var(--blue-ink); }
   .save-caption { display: none; }
   .mobile-sync-status { display: block; }
 }
+/* Thanh điều hướng 5 mục cần ~1220px: dưới mức đó chuyển xuống thanh đáy (trước đây 1100px làm header tràn ngang). */
+@media (max-width: 1220px) {
+  .shell { padding-bottom: 96px; }
+  .nav { display: none; }
+  .save-caption { display: none; }
+  .mobile-sync-status { display: block; }
+  .mobile-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); background: rgba(255, 255, 255, .96); border-top: 1px solid var(--line); box-shadow: 0 -6px 24px rgba(60, 75, 70, .08); backdrop-filter: blur(8px); }
+  .mobile-nav .nav-btn { flex-direction: column; gap: 3px; min-width: 0; min-height: 54px; padding: 6px 2px; border-radius: 16px; font-size: 12px; line-height: 1.2; white-space: normal; }
+  .mobile-nav .nav-btn svg { width: 22px; height: 22px; }
+  .toast-root { bottom: 92px; }
+}
 @media (max-width: 1100px) {
   .shell { padding: 0 20px 96px; }
   .nav { display: none; }
@@ -661,11 +672,14 @@ a { color: var(--blue-ink); }
   .rest-cols { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 600px) {
-  .rest-bar { top: 4px; padding: 10px 12px; }
-  .rest-bar .btn { min-height: 44px; }
+  /* Thanh lưu gọn: hàng 1 = trạng thái + Bỏ nháp + Lưu, hàng 2 = tổng dự kiến; nút vẫn cao 44px. */
+  .rest-bar { top: 4px; flex-wrap: wrap; gap: 4px 8px; padding: 8px 10px; }
+  .rest-bar .status { flex: 1 1 0; min-width: 0; padding: 4px 8px; font-size: 12px; }
+  .rest-bar .btn { min-height: 44px; flex: 0 0 auto; padding: 6px 14px; }
   .rest-bar .toolbar-space { display: none; }
-  .rest-bar-total { margin-left: auto; }
-  .rest-bar > .btn { flex: 1 1 auto; }
+  .rest-bar .btn.small { padding: 6px 10px; }
+  .rest-bar-total { order: 5; flex: 1 1 100%; margin: 0; font-size: 12px; }
+  .rest-long { display: none; }
   .rest-body { padding: 0 14px 16px; }
   .rest-full { margin: -6px 16px 12px; }
   .rest-info { padding: 0 16px 16px; }

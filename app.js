@@ -257,8 +257,9 @@ function saveRestaurantDraft(){
  }
  state.restaurants=merged.restaurants;state.restaurantServices=merged.restaurantServices;
  rDraft=null;try{localStorage.removeItem(RDRAFT_KEY)}catch{}
- update(true,{maxDeletes:Infinity});
- toast(skipped?`Đã lưu dịch vụ nhà hàng. ${skipped} thay đổi bỏ qua vì dòng đã bị xóa trên Google Sheets.`:'Đã lưu dịch vụ nhà hàng.',!!skipped);
+ update(true,{maxDeletes:Infinity});render();   // dựng lại sau khi lệnh đã vào hàng đợi, để thanh lưu nói đúng trạng thái
+ const held=syncRole==='leader'&&sheetStore.configured()&&sheetStore.heldCount()>0,done=held?'Đã lưu trên máy; chờ gửi lên Google Sheets (cần dán Code.gs mới và triển khai lại Apps Script)':'Đã lưu dịch vụ nhà hàng';
+ toast(skipped?`${done}. ${skipped} thay đổi bỏ qua vì dòng đã bị xóa trên Google Sheets.`:`${done}.`,!!skipped||held);
 }
 const findById=(list,target)=>list.find(i=>i.id===target);
 const flatGuests=()=>state.guestGroups.flatMap(g=>g.guests.map(p=>({...p,groupId:g.id,groupName:g.name})));
@@ -682,7 +683,7 @@ async function submitForm(ev){
    const count=importGuestRows(rows,data.groupId);toast(`Đã nhập ${count} khách từ ${file.name}.`);
   }
   closeModal();update(true,{allowDelete:kind!=='import-json'});
- }catch(ex){toast(ex.message||'Không thể xử lý biểu mẫu.',true);console.error(ex)}
+ }catch(ex){toast(ex.message||'Không thể xử lý biểu mẫu.',true);if(!String(kind).startsWith('rest'))console.error(ex)}
 }
 /* ---------------- Nhà hàng ---------------- */
 /* Mọi thao tác ở đây chỉ sửa bản nháp (editDraft); chỉ nút "Lưu dịch vụ nhà hàng" mới sinh lệnh lên Sheet. */
@@ -696,7 +697,7 @@ const restEst=(r,d)=>Rest.estimate(r,d.restaurantServices,state.meta.tableSize);
 function restSvcCard(s,cur){
  const q=Rest.quantity(s,cur,state.meta.tableSize),L=e(s.name||'Dịch vụ chưa đặt tên'),unit=Rest.UNITS[s.unit]||'';
  const qtyWord=s.unit==='goi'?'trọn gói':`${q.toLocaleString('vi-VN')} ${UNIT_WORD[s.unit]}`;
- const qtyBox=s.selected&&s.unit!=='goi'?`<label class="svc-qty">Số lượng <input type="number" class="field xs" min="0" step="any" data-action="svc-qty" draggable="false" data-id="${e(s.id)}" value="${e(s.qty)}" placeholder="${s.unit==='cai'?'1':'theo số bàn'}" aria-label="Số lượng của ${L}"/></label>`:'';
+ const qtyBox=s.selected&&s.unit!=='goi'?`<label class="svc-qty">Số lượng <input type="number" class="field xs" min="0" step="any" data-action="svc-qty" draggable="false" data-id="${e(s.id)}" value="${e(s.qty)}" placeholder="${s.unit==='cai'?'1':s.unit==='khach'?'số bàn × người/bàn':'theo số bàn'}" aria-label="Số lượng của ${L}"/></label>`:'';
  const on=s.selected,verb=on?'Bỏ chọn':'Chọn';
  return `<article class="svc-card ${on?'is-chosen':''}" draggable="true" data-svc="${e(s.id)}"><div class="svc-head"><h4>${L}</h4>${s.group?`<span class="tag">${e(s.group)}</span>`:''}</div>
  <p class="svc-price"><b>${s.price===''?'Chưa có giá':currency(s.price)}</b> <span class="fine">${e(unit)}</span></p>
@@ -706,8 +707,8 @@ function restSvcCard(s,cur){
 const restGrouped=(items,cur)=>{const by=new Map();for(const s of items){const g=s.group||'Khác';(by.get(g)||by.set(g,[]).get(g)).push(s)}return [...by].map(([g,a])=>`<div class="svc-group"><h4 class="svc-group-title">${e(g)} <span class="fine">(${a.length})</span></h4><div class="svc-list">${a.map(s=>restSvcCard(s,cur)).join('')}</div></div>`).join('')};
 function renderRestaurants(){
  const {d,list,cur}=restView(),side=view.restaurantSide,dirty=restaurantDirty(),est=cur?restEst(cur,d):null,full=!Rest.canAdd(d.restaurants,side);
- const saved=sheetStore.configured()?'Đã lưu lên Google Sheets':'Đã lưu trên máy';
- const bar=`<div class="rest-bar ${dirty?'is-dirty':''}"><span class="status ${dirty?'orange':'green'}" role="status" aria-atomic="true">${ico(dirty?'alert':'checkCircle')} ${dirty?`Có ${Rest.changeCount(rDraft.base,rDraft.draft)} thay đổi chưa lưu`:saved}</span>${est?`<span class="rest-bar-total">Tổng dự kiến <b>${currency(est.total)}</b></span>`:''}<span class="toolbar-space"></span>${dirty?btn('Bỏ nháp','restaurant-discard','btn small'):''}${btn(ico('check')+' Lưu dịch vụ nhà hàng','restaurant-save','btn primary',dirty?'':'disabled')}</div>`;
+ const waiting=syncRole==='leader'&&sheetStore.configured()&&sheetStore.pendingCount()>0,saved=!sheetStore.configured()?'Đã lưu trên máy':waiting?'Đã lưu trên máy, chờ gửi lên Google Sheets':'Đã lưu lên Google Sheets';
+ const bar=`<div class="rest-bar ${dirty?'is-dirty':''}"><span class="status ${dirty?'orange':'green'}" role="status" aria-atomic="true">${ico(dirty?'alert':'checkCircle')} ${dirty?`Có ${Rest.changeCount(rDraft.base,rDraft.draft)} thay đổi chưa lưu`:saved}</span>${est?`<span class="rest-bar-total">Tổng dự kiến <b>${currency(est.total)}</b></span>`:''}<span class="toolbar-space"></span>${dirty?btn('Bỏ nháp','restaurant-discard','btn small'):''}${btn(ico('check')+'Lưu<span class="rest-long"> dịch vụ nhà hàng</span>','restaurant-save','btn primary',`aria-label="Lưu dịch vụ nhà hàng" ${dirty?'':'disabled'}`)}</div>`;
  const tabs=`<div class="seg rest-tabs" role="tablist" aria-label="Chọn bên">${Object.entries(Rest.SIDES).map(([k,t])=>{const on=k===side;return `<button type="button" role="tab" id="rest-tab-${k}" class="${on?'active':''}" data-action="rest-side" data-side="${k}" aria-selected="${on}" aria-controls="rest-panel" tabindex="${on?0:-1}">${t} <span class="fine">${Rest.bySide(d.restaurants,k).length}/${Rest.MAX_PER_SIDE}</span></button>`}).join('')}</div>`;
  const head=`<div class="panel-toolbar rest-toolbar">${tabs}<span class="toolbar-space"></span>${btn(ico('plus')+' Thêm nhà hàng','rest-new','btn primary small',full?'disabled aria-describedby="rest-full"':'')}</div>${full?`<p class="small-text rest-full" id="rest-full">Đã đủ ${Rest.MAX_PER_SIDE} nhà hàng tham khảo cho bên này.${list.length>Rest.MAX_PER_SIDE?` Google Sheets đang có ${list.length} nhà hàng, nhiều hơn mức này.`:''} Xóa bớt một nhà hàng nếu muốn thêm mới.</p>`:''}`;
  let body;

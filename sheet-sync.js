@@ -10,7 +10,7 @@
   const TIMEOUT_MS = 45000, RETRY_DELAYS = [2000, 5000, 15000, 30000, 60000];
   const MAX_BATCH = 200, MAX_DELETES = 50, MAX_BODY = 500000, MAX_EXIT_BODY = 60000;   // MAX_DELETES: giới hạn của Code.gs
   const REDEPLOY = 'Cần triển khai lại Apps Script (dán Code.gs mới, chọn Phiên bản mới) để website ghi theo từng dòng.';
-  const HOLD = 'Danh sách bàn chưa lưu được lên Google Sheets: cần dán Code.gs mới và triển khai Phiên bản mới.';
+  const HOLD = 'Thay đổi về bàn tiệc hoặc nhà hàng chưa lưu được lên Google Sheets: cần dán Code.gs mới và triển khai Phiên bản mới.';
   const endpoint = () => String(config.webAppUrl || '').trim();
   const pad = n => String(n).padStart(2, '0');
   const strip = ({sent, ...op}) => op;

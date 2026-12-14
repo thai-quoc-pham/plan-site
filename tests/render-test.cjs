@@ -394,6 +394,17 @@ const draftOf=(b,d)=>JSON.stringify({base:{restaurants:b[0],restaurantServices:b
 }
 
 (async()=>{
+  // Code.gs cũ (thiếu 2 tab nhà hàng): lệnh bị giữ, thanh lưu và toast không được nói "đã lưu lên Google Sheets"
+  {
+    const old=server(base()),inner=old.fetch;
+    old.fetch=async(u,o)=>{const r=await inner(u,o),j=await r.json();delete j.matrices['Nhà hàng'];delete j.matrices['Dịch vụ nhà hàng'];return{ok:true,json:async()=>j}};
+    const R1={id:'n1',side:'trai',name:'NH',address:'',contact:'',phone:'',hall:'',tables:'',vat:'',chosen:false,note:''};
+    app=boot(base(),{'wedding-planner-restaurant-draft-v1':JSON.stringify({base:{restaurants:[],restaurantServices:[]},draft:{restaurants:[R1],restaurantServices:[]}}),'wedding-planner-view-v1':'restaurant'},{webAppUrl:FAKE,fetch:old.fetch});await tick();
+    app.click('restaurant-save');await tick();
+    assert.match(app.toast(),/Đã lưu trên máy; chờ gửi lên Google Sheets/);assert.doesNotMatch(app.toast(),/^Đã lưu dịch vụ nhà hàng/);
+    assert.match(app.html(),/Đã lưu trên máy, chờ gửi lên Google Sheets/);assert.doesNotMatch(app.html(),/Đã lưu lên Google Sheets/);
+    assert.equal(old.posts.length,0);
+  }
   // Mở trang: dữ liệu máy khác Sheet → lưu bản sao rồi lấy dữ liệu Sheet; không gửi gì
   const remoteState=base({bride:'Cô dâu trên Sheet'});remoteState.todos=[mkTodo('r1','Việc trên Sheet')];
   let srv=server(remoteState);
