@@ -200,6 +200,17 @@ app=boot(base());app.click('settings');
 assert.doesNotMatch(app.modal(),/reset-data|upload-sheet|Xóa tất cả dữ liệu|Ghi dữ liệu máy lên Sheets/);
 assert.doesNotMatch(app.modal(),/data-action="discard-pending"/,'không có gì chờ gửi thì không hiện nút xóa');assert.match(app.modal(),/Chưa có bản sao/);
 
+// Nội dung mẫu chỉ nằm trong Cài đặt, không còn ở các tab
+app=boot(base({weddingDate:'2027-03-16'}));
+for(const key of ['schedule','todo','guests','budget']){app.click('tab',{key});assert.doesNotMatch(app.html(),/data-action="seed-/,`tab ${key} không còn nút mẫu`)}
+app.click('settings');
+assert.match(app.modal(),/Nội dung mẫu/);
+for(const a of ['seed-schedule','seed-todo','seed-todo-extended','seed-budget'])assert.match(app.modal(),new RegExp(`data-action="${a}"`));
+app.click('seed-schedule');assert.ok(JSON.parse(app.store[KEY]).schedule.length>0);
+app.click('seed-todo');assert.equal(JSON.parse(app.store[KEY]).todos.length,12);
+app.click('seed-budget');const nBudget=JSON.parse(app.store[KEY]).budget.length;assert.ok(nBudget>0);
+app.click('seed-budget');assert.equal(JSON.parse(app.store[KEY]).budget.length,nBudget,'bấm lại không tạo khoản trùng');
+
 // Bản sao trên máy: khôi phục chỉ thêm/sửa, không xóa; "Thêm dòng thiếu" chỉ thêm
 const backupState=base({bride:'Cô dâu bản sao'});backupState.todos=[mkTodo('b1','Việc trong bản sao')];
 const backups=JSON.stringify([{at:Date.UTC(2026,11,12,7,32),reason:'Trước khi tải từ Sheets',state:backupState}]);
