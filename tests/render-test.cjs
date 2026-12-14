@@ -383,6 +383,13 @@ const draftOf=(b,d)=>JSON.stringify({base:{restaurants:b[0],restaurantServices:b
   const r1=draftOf(a).restaurants[0].id;a.submit('rest-svc',r1+'|',svcForm('Thực đơn'));const s1=draftOf(a).restaurantServices[0].id;
   assert.match(a.html(),/aria-pressed="false"[^>]*aria-label="Chọn dịch vụ Thực đơn"/);a.click('svc-toggle',{id:s1});
   assert.match(a.html(),/aria-pressed="true"[^>]*aria-label="Chọn dịch vụ Thực đơn"/);assert.match(a.html(),/<input type="number"[^>]*draggable="false"/);
+  // Xóa dịch vụ: hỏi lại, nói rõ dữ liệu mất luôn khi Lưu; Hủy thì giữ nguyên; xóa xong có thông báo
+  {let asked='';a.win.confirm=m=>{asked=m;return false};a.click('svc-delete',{id:s1});
+   assert.match(asked,/Xóa dịch vụ "Thực đơn"/);assert.match(asked,/đang nằm trong Dịch vụ chốt sử dụng/);assert.match(asked,/mất luôn/);
+   assert.match(asked,/Lưu dịch vụ nhà hàng/);assert.match(asked,/Google Sheets/);assert.match(asked,/Bỏ nháp/);
+   assert.equal(draftOf(a).restaurantServices.length,1,'Hủy thì không xóa');
+   a.win.confirm=()=>true;a.click('svc-delete',{id:s1});assert.equal(draftOf(a).restaurantServices.length,0);
+   assert.match(a.toast(),/Đã xóa dịch vụ &quot;Thực đơn&quot; khỏi bản nháp/);assert.deepEqual(ops(a),[],'xóa vẫn chỉ ở nháp');}
   // Escape HTML
   a=boot(base(),{},opts);a.click('tab',{key:'restaurant'});a.submit('rest','',restForm('<script>alert(1)</script>',{hall:'"><img onerror=x>'}));
   assert.doesNotMatch(a.html(),/<script>alert/);assert.match(a.html(),/&lt;script&gt;alert/);assert.doesNotMatch(a.html(),/"><img/);
