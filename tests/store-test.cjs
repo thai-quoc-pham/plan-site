@@ -8,7 +8,7 @@ const OPS_KEY='wedding-planner-sheet-ops-v1',OLD_KEY='wedding-planner-sheet-pend
 const URL_='https://script.google.com/macros/s/test/exec';
 const memory=new Map(),timers=new Map(),fetches=[];
 let timerId=0;
-const root={SheetSchema:schema,SHEET_CONFIG:{webAppUrl:URL_},navigator:{onLine:true},
+const root={SheetSchema:schema,WeddingTabData:require('../tab-data.js'),SHEET_CONFIG:{webAppUrl:URL_},navigator:{onLine:true},
   localStorage:{getItem:key=>memory.get(key)??null,setItem:(key,value)=>memory.set(key,value),removeItem:key=>memory.delete(key)},
   setTimeout:(fn,ms)=>{timers.set(++timerId,{fn,ms});return timerId},clearTimeout:id=>{timers.delete(id)},
   fetch:async(url,options)=>{fetches.push({url,options});return {ok:true,status:200,json:async()=>({ok:true})}}};
@@ -21,18 +21,26 @@ const netError=()=>Object.assign(new TypeError('Failed to fetch'),{transient:tru
 let srv,local,notices,remotes,infos;
 const NEW_TABS=['Bàn tiệc','Ràng buộc chỗ ngồi','Loại dịch vụ','Đơn vị cung cấp','Chi tiết đơn vị'];
 // Code.gs cũ chỉ trả 7 tab: bỏ hai tab mới khỏi matrices khi srv.oldCodeGs.
-const matricesOut=()=>{const m=schema.matrixFor(schema.stateFromRows(srv.rows,base()));if(srv.oldCodeGs)NEW_TABS.forEach(t=>delete m[t]);(srv.missingTabs||[]).forEach(t=>delete m[t]);return m};
-function serverPost({ops}){
-  srv.bodies.push(ops);
+// Code.gs mới: có `tabs` thì chỉ trả các tab đó và thêm trường `tabs` vào phản hồi; Code.gs cũ (srv.oldCodeGs) bỏ qua `tabs`, trả mọi tab nó có, không có trường `tabs`.
+const matricesOut=tabs=>{const m=schema.matrixFor(schema.stateFromRows(srv.rows,base()));if(srv.oldCodeGs)NEW_TABS.forEach(t=>delete m[t]);(srv.missingTabs||[]).forEach(t=>delete m[t]);
+  return !srv.oldCodeGs&&Array.isArray(tabs)?Object.fromEntries(Object.entries(m).filter(([t])=>tabs.includes(t))):m};
+const tabsField=tabs=>!srv.oldCodeGs&&Array.isArray(tabs)?{tabs:tabs.filter(t=>schema.names.includes(t))}:{};
+function serverPost({ops,tabs}){
+  srv.bodies.push(ops);srv.postTabs.push(tabs);srv.log.push('POST');
   const fresh=ops.filter(op=>!srv.cache.has(op.opId));
   const {rows,results}=schema.applyOps(srv.rows,fresh);
   srv.rows=rows;ops.forEach(op=>srv.cache.add(op.opId));
   const status=new Map(results.map(r=>[r.opId,r.status]));
-  return {ok:true,results:ops.map(op=>({opId:op.opId,status:status.get(op.opId)||'duplicate'})),matrices:matricesOut()};
+  return {ok:true,results:ops.map(op=>({opId:op.opId,status:status.get(op.opId)||'duplicate'})),...tabsField(tabs),matrices:matricesOut(tabs)};
 }
-async function call(method,body){
+async function call(method,body,tabs){
   await null;
-  if(method==='GET'){srv.gets++;return {ok:true,matrices:matricesOut()}}
+  if(method==='GET'){
+    srv.gets++;srv.getTabs.push(tabs?JSON.parse(JSON.stringify(tabs)):null);srv.log.push('GET');
+    if(srv.gateGet)await srv.gateGet.p;
+    if(srv.failGets>0){srv.failGets--;throw netError()}
+    return {ok:true,...tabsField(tabs),matrices:matricesOut(tabs)};
+  }
   srv.posts++;body=JSON.parse(JSON.stringify(body));
   const hook=srv.hook;srv.hook=null;hook?.();
   if(srv.failBefore>0){srv.failBefore--;throw netError()}
@@ -45,11 +53,12 @@ function make(){
   const store=new root.SheetStore((m,e)=>notices.push([m,e]),()=>local,{onRemote:(state,list,info)=>{remotes.push(list);infos.push(info);local=state}});
   store.call=call;return store;
 }
+const newSrv=sheet=>{srv={rows:schema.rowsFor(sheet),gets:0,posts:0,failBefore:0,failGets:0,cache:new Set(),bodies:[],postTabs:[],getTabs:[],log:[]}};
 async function setup({sheet=base(),mine=sheet,before}={}){
   memory.clear();timers.clear();fetches.length=0;
-  srv={rows:schema.rowsFor(sheet),gets:0,posts:0,failBefore:0,cache:new Set(),bodies:[]};local=JSON.parse(JSON.stringify(mine));notices=[];remotes=[];infos=[];
+  newSrv(sheet);local=JSON.parse(JSON.stringify(mine));notices=[];remotes=[];infos=[];
   before?.();
-  const store=make();local=await store.connect(local);srv.gets=0;return store;
+  const store=make();local=await store.connect(local);srv.gets=0;srv.getTabs=[];srv.log=[];return store;
 }
 const last=()=>notices.at(-1);
 const timerMs=store=>timers.get(store.timer)?.ms;
@@ -201,14 +210,14 @@ test('15. lệnh bị Sheets từ chối: bỏ khỏi hàng đợi, báo kèm l�
   replyWith(['rejected','ok']);await s.flush();
   assert.deepEqual(queued(),[]);
   assert.match(remotes.at(-1).join(' '),/Công việc.*bị Google Sheets từ chối.*Một ô có quá nhiều ký tự/);
-  assert.deepEqual(plain(infos.at(-1)),{rejected:1});assert.match(last()[0],/Đã đồng bộ/);
+  assert.deepEqual(plain(infos.at(-1)),{rejected:1,tabs:schema.names});assert.match(last()[0],/Đã đồng bộ/);
 });
 
 test('16. exists (lệnh thêm gửi lại): không báo gì',async()=>{
   const s=await setup();
   edit(s,st=>{st.todos.push(todo('t3','Mới'))});
   replyWith(['exists']);await s.flush();
-  assert.deepEqual(queued(),[]);assert.deepEqual(plain(remotes.at(-1)),[]);assert.deepEqual(plain(infos.at(-1)),{rejected:0});
+  assert.deepEqual(queued(),[]);assert.deepEqual(plain(remotes.at(-1)),[]);assert.deepEqual(plain(infos.at(-1)),{rejected:0,tabs:schema.names});
 });
 
 test('14. chưa cấu hình URL: lưu lệnh trên máy, báo chưa triển khai',async()=>{
@@ -311,5 +320,227 @@ test('S3. dòng cha bị xóa trên máy khác (missing-parent): báo là bản 
   await s.flush();
   assert.deepEqual(queued(),[]);
   assert.match(remotes.at(-1).join(' '),/Đơn vị cung cấp.*đã bị xóa.*bản sao trong Cài đặt/);
-  assert.deepEqual(plain(infos.at(-1)),{rejected:1},'app dựa vào số này để lưu bản sao trước khi bỏ');
+  assert.deepEqual(plain(infos.at(-1)),{rejected:1,tabs:[T3,V3,I3]},'app dựa vào số này để lưu bản sao trước khi bỏ');
+});
+
+// ---- Tải theo nhóm tab (spec 2026-12-16): chưa tải ≠ vắng trên Sheet ≠ trống ----
+const TD=root.WeddingTabData,ALL=schema.names;
+const gate=()=>{let open;const p=new Promise(r=>{open=r});return {p,open}};
+const tick=async()=>{for(let i=0;i<8;i++)await new Promise(r=>setTimeout(r,0))};
+const rich=()=>({...base(),
+  schedule:[{id:'e1',date:'2027-03-16',start:'08:00',end:'09:00',title:'Lễ',kind:'ceremony',venue:'',owner:'',status:'planned',notes:'',major:false,tasks:[{id:'c1',title:'Hoa',done:false}]}],
+  budget:[{id:'b1',name:'Hoa',category:'Khác',estimate:1000,actual:'',paid:'',vendor:'',due:'',note:''}],
+  guestGroups:[{id:'g1',name:'Nhà trai',guests:[{id:'p1',name:'An',phone:'',plus:0,rsvp:'pending',checkedCount:0,table:'',invited:false,note:''}]},{id:'g2',name:'Nhà gái',guests:[]}],
+  tables:[{id:'k1',code:'B1',capacity:10,side:'chung',location:'',note:''}],seatRules:[],
+  restaurants:[{id:'r1',side:'trai',name:'NH',address:'',contact:'',phone:'',hall:'',tables:5,vat:8,chosen:false,note:''}],
+  restaurantServices:[{id:'s1',restaurantId:'r1',name:'Mâm',group:'',price:100,unit:'ban',qty:1,selected:false,note:''}],
+  serviceTypes:[{id:'t1',name:'Chụp ảnh',note:'',order:1},{id:'t2',name:'Trang trí',note:'',order:2}],
+  vendors:[{id:'v1',typeId:'t1',name:'Studio',address:'',phone:'',link:'',total:'',chosen:false,rating:'',note:'',order:1},{id:'v2',typeId:'t2',name:'Hoa',address:'',phone:'',link:'',total:'',chosen:false,rating:'',note:'',order:1}],
+  vendorItems:[{id:'i1',vendorId:'v1',name:'Album',price:5,order:1},{id:'i2',vendorId:'v2',name:'Bó',price:1,order:1}]});
+// Store chưa tải gì: dữ liệu máy là điểm xuất phát, chưa gọi connect().
+function lazy({sheet=base(),mine=empty(),before}={}){
+  memory.clear();timers.clear();fetches.length=0;newSrv(sheet);local=JSON.parse(JSON.stringify(mine));notices=[];remotes=[];infos=[];before?.();
+  return make();
+}
+const rowsOf=state=>plain(schema.rowsFor(state));
+
+test('L1. tải Công việc: hỏi đúng 2 tab, dữ liệu máy ở tab khác nguyên vẹn, lệnh chờ của tab chưa tải không bị báo HOLD',async()=>{
+  const mine=rich();mine.todos=[];mine.budget[0].name='Chỉ có trên máy';
+  const s=lazy({sheet:base(),mine,before:()=>{srv.missingTabs=['Bàn tiệc'];seed([tableOp('b9')])}});
+  assert.equal(s.isLoaded(['Công việc']),false);
+  await s.load(['Cài đặt','Công việc']);
+  assert.deepEqual(srv.getTabs,[['Cài đặt','Công việc']]);   // tham số gửi đi
+  assert.deepEqual(local.todos.map(t=>t.id),['t1','t2']);
+  assert.equal(local.budget[0].name,'Chỉ có trên máy','tab chưa tải giữ dữ liệu máy');
+  assert.deepEqual(local.guestGroups.map(g=>g.id),['g1','g2']);
+  assert.equal(s.heldCount(),0);assert.notEqual(last()?.[0],HOLD);
+  assert.equal(s.isLoaded(['Công việc']),true);assert.equal(s.isLoaded(['Bàn tiệc']),false);
+});
+
+test('L2. mở lần lượt 6 tab cho ra cùng rowsFor với connect() (trừ Ràng buộc chỗ ngồi)',async()=>{
+  const full=await setup({sheet:rich(),mine:empty()});const want=rowsOf(full.view());
+  const s=lazy({sheet:rich(),mine:empty()});
+  for(const v of ['schedule','todo','guests','budget','restaurant','services'])await s.load(TD.tabsFor(v));
+  const got=rowsOf(s.view());
+  for(const tab of ALL.filter(t=>t!=='Ràng buộc chỗ ngồi'))assert.deepEqual(got[tab],want[tab],tab);
+  assert.equal(s.isLoaded(['Ràng buộc chỗ ngồi']),false);assert.equal(s.isLoaded(ALL.filter(t=>t!=='Ràng buộc chỗ ngồi')),true);
+});
+
+test('L3. onRemote của load nhận danh sách tab vừa tải; connect() không gọi onRemote, hỏi không kèm tabs',async()=>{
+  const s=lazy();await s.load(TD.tabsFor('todo'));
+  assert.deepEqual(plain(infos.at(-1)),{rejected:0,tabs:['Cài đặt','Công việc']});
+  const n=remotes.length;await s.connect();assert.equal(remotes.length,n);assert.equal(srv.getTabs.at(-1),null);
+  assert.equal(s.isLoaded(ALL),true);
+});
+
+test('L4. lệnh chờ ở Khách mời từ lần trước, mở trang ở To-do: GET nhóm Khách mời rồi mới POST, hàng đợi về 0',async()=>{
+  const s=lazy({sheet:rich(),mine:empty(),before:()=>seed([{opId:'g1u',type:'update',tab:'Khách mời',id:'p1',fields:{'Họ tên':'An Mới'}}])});
+  await s.load(TD.tabsFor('todo'));
+  assert.equal(srv.posts,0,'chưa gửi lệnh của tab chưa tải');assert.equal(s.heldCount(),0);assert.equal(s.sendableCount(),1);
+  await s.flush();
+  assert.deepEqual(srv.log,['GET','GET','POST']);
+  assert.deepEqual(srv.getTabs[1],['Nhóm khách','Khách mời'],'tải cả tab cha');
+  assert.deepEqual(srv.postTabs[0],['Nhóm khách','Khách mời']);assert.deepEqual(queued(),[]);
+  assert.equal(srv.rows['Khách mời'][0][2],'An Mới');
+});
+
+test('L5. lệnh chờ ở tab chưa tải mà Sheet không có tab đó: GET nhóm của nó, rồi giữ, không gửi, báo HOLD',async()=>{
+  const s=lazy({before:()=>{srv.missingTabs=['Bàn tiệc'];seed([tableOp('b1')])}});
+  await s.load(TD.tabsFor('todo'));assert.equal(s.heldCount(),0,'chưa biết Sheet có tab hay không');
+  await s.flush();
+  assert.deepEqual(srv.getTabs.at(-1),['Bàn tiệc']);assert.equal(srv.posts,0);
+  assert.equal(s.heldCount(),1);assert.deepEqual(queued().map(op=>op.tab),['Bàn tiệc']);assert.deepEqual(last(),[HOLD,true]);
+});
+
+test('L5b. Code.gs cũ trả mọi tab ngay lần tải đầu: lệnh Bàn tiệc bị giữ luôn, không cần GET thêm',async()=>{
+  const s=lazy({before:()=>{srv.oldCodeGs=true;seed([tableOp('b1')])}});
+  await s.load(TD.tabsFor('todo'));assert.equal(s.heldCount(),1);assert.deepEqual(last(),[HOLD,true]);
+  await s.flush();assert.equal(srv.gets,1);assert.equal(srv.posts,0);
+});
+
+test('L6. sửa trong lúc GET đang chạy: thay đổi còn trong view(), POST chỉ đi sau khi GET xong',async()=>{
+  const s=lazy({sheet:rich()});await s.load(TD.tabsFor('todo'));srv.log=[];
+  srv.gateGet=gate();const loading=s.load(TD.tabsFor('budget'));
+  assert.equal(s.busy,true);
+  edit(s,st=>{st.todos[0].title='Sửa giữa chừng'});
+  const flushed=s.flush();
+  await tick();assert.equal(srv.posts,0,'POST chờ GET');
+  assert.equal(s.view().todos[0].title,'Sửa giữa chừng');
+  srv.gateGet.open();srv.gateGet=null;await loading;await flushed;
+  assert.deepEqual(srv.log,['GET','POST']);assert.deepEqual(queued(),[]);assert.equal(srv.rows['Công việc'][0][1],'Sửa giữa chừng');
+  assert.equal(local.todos[0].title,'Sửa giữa chừng');assert.equal(s.isLoaded(['Ngân sách']),true);
+});
+
+test('L7. flush bị gọi khi GET đang chạy mà chưa ai gọi lại: sau GET vẫn gửi (không rơi mất)',async()=>{
+  const s=lazy({sheet:rich()});await s.load(TD.tabsFor('todo'));srv.log=[];
+  srv.gateGet=gate();const loading=s.load(TD.tabsFor('budget'));
+  edit(s,st=>{st.todos[1].title='X'});
+  // Hẹn giờ 450 ms của kick() chạy đúng lúc đang bận: flush không được rơi mất.
+  const t=timers.get(s.timer);timers.delete(s.timer);t.fn();
+  srv.gateGet.open();srv.gateGet=null;await loading;await tick();
+  assert.deepEqual(srv.log,['GET','POST']);assert.deepEqual(queued(),[]);
+});
+
+test('L8. request 5 tab liên tiếp khi đang bận: chỉ thêm đúng một GET cho tab cuối; các lời hứa bị thay được resolve (null), không reject',async()=>{
+  const s=lazy({sheet:rich()});
+  srv.gateGet=gate();const first=s.load(TD.tabsFor('todo'));
+  const views=['schedule','guests','budget','restaurant','services'];
+  const promises=views.map(v=>s.request(TD.tabsFor(v)));
+  srv.gateGet.open();srv.gateGet=null;
+  assert.ok(await first);
+  const results=await Promise.all(promises);
+  assert.equal(srv.gets,2);assert.deepEqual(srv.getTabs[1],TD.tabsFor('services'));
+  assert.deepEqual(results.slice(0,4),[null,null,null,null]);assert.ok(results[4],'lời hứa cuối nhận view');
+  assert.equal(s.isLoaded(TD.tabsFor('guests')),false);assert.equal(s.isLoaded(TD.tabsFor('services')),true);
+});
+
+test('L9. load() khi đang bận được xếp hàng và chắc chắn chạy theo thứ tự; request không chen vào trước load',async()=>{
+  const s=lazy({sheet:rich()});
+  srv.gateGet=gate();const a=s.load(TD.tabsFor('todo')),r=s.request(TD.tabsFor('budget')),b=s.load(TD.tabsFor('schedule'));
+  srv.gateGet.open();srv.gateGet=null;await Promise.all([a,r,b]);
+  assert.deepEqual(srv.getTabs.map(t=>t.join('|')),[TD.tabsFor('todo').join('|'),TD.tabsFor('schedule').join('|'),TD.tabsFor('budget').join('|')]);
+  assert.equal(s.busy,false);
+});
+
+test('L10. xóa loại dịch vụ 3 cấp: POST xin cả 3 tab, view() không còn dòng con nào',async()=>{
+  const s=lazy({sheet:rich()});await s.load(TD.tabsFor('services'));
+  edit(s,st=>{st.serviceTypes=st.serviceTypes.filter(x=>x.id!=='t1');st.vendors=st.vendors.filter(x=>x.typeId!=='t1');st.vendorItems=st.vendorItems.filter(x=>x.vendorId!=='v1')});
+  await s.flush();
+  assert.deepEqual(srv.postTabs.at(-1),['Loại dịch vụ','Đơn vị cung cấp','Chi tiết đơn vị']);
+  const v=s.view();
+  assert.deepEqual(v.serviceTypes.map(x=>x.id),['t2']);assert.deepEqual(v.vendors.map(x=>x.id),['v2']);assert.deepEqual(v.vendorItems.map(x=>x.id),['i2']);
+  assert.deepEqual(local.vendorItems.map(x=>x.id),['i2']);
+});
+
+test('L11. Code.gs cũ (không có tabs): legacy = true, mọi tab coi là đã tải; Code.gs mới: legacy = false',async()=>{
+  const s=lazy({sheet:rich(),before:()=>{srv.oldCodeGs=true}});assert.equal(s.legacy,false);
+  await s.load(TD.tabsFor('todo'));
+  assert.equal(s.legacy,true);assert.equal(s.isLoaded(ALL),true,'đã tải đủ');
+  assert.equal(s.isLoaded(['Bàn tiệc']),true);
+  assert.deepEqual(local.guestGroups.map(g=>g.id),['g1','g2'],'Code.gs cũ trả cả những tab không hỏi');
+  const n=lazy({sheet:rich()});await n.load(TD.tabsFor('todo'));assert.equal(n.legacy,false);assert.equal(n.isLoaded(['Ngân sách']),false);
+});
+
+test('L12. Tab tùy chọn vắng trên Sheet (không có trong matrices) là đã tải + trống, và là lý do HOLD; chưa tải thì không',async()=>{
+  const s=lazy({sheet:rich(),before:()=>{srv.missingTabs=['Bàn tiệc'];seed([tableOp('b9')])}});
+  await s.load(TD.tabsFor('guests'));
+  assert.equal(s.isLoaded(['Bàn tiệc']),true);assert.deepEqual(plain(s.view().tables.map(t=>t.id)),['b9'],'lệnh chờ vẫn hiện');
+  assert.equal(s.heldCount(),1);
+  const t=lazy({sheet:rich(),before:()=>{srv.missingTabs=['Bàn tiệc'];seed([tableOp('b9')])}});
+  await t.load(TD.tabsFor('todo'));assert.equal(t.heldCount(),0);
+});
+
+test('L13. tải lỗi một nhóm: giữ nguyên tab đã tải, vẫn gửi được lệnh ở các tab đó',async()=>{
+  const s=lazy({sheet:rich()});await s.load(TD.tabsFor('todo'));
+  srv.failGets=1;
+  await assert.rejects(s.load(TD.tabsFor('budget')),/Failed to fetch/);
+  assert.equal(s.isLoaded(['Công việc']),true);assert.equal(s.isLoaded(['Ngân sách']),false);
+  assert.deepEqual(s.view().todos.map(t=>t.id),['t1','t2']);
+  edit(s,st=>{st.todos[0].title='Vẫn gửi được'});await s.flush();
+  assert.equal(srv.rows['Công việc'][0][1],'Vẫn gửi được');assert.deepEqual(queued(),[]);
+});
+
+test('L14. lệnh của tab chưa tải mà GET nhóm đó lỗi: lệnh các tab đã tải vẫn gửi, lệnh kia ở lại và hẹn thử lại',async()=>{
+  const s=lazy({sheet:rich(),before:()=>seed([{opId:'bu',type:'update',tab:'Ngân sách',id:'b1',fields:{'Khoản chi':'Đổi'}},todoOp('t9')])});
+  await s.load(TD.tabsFor('todo'));srv.failGets=1;
+  await s.flush();
+  assert.deepEqual(srv.bodies.at(-1).map(op=>op.id),['t9']);assert.deepEqual(queued().map(op=>op.id),['b1']);
+  assert.equal(timerMs(s),2000);assert.match(last()[0],/Mất kết nối/);
+  await s.flush();   // thử lại: GET nhóm Ngân sách rồi gửi
+  assert.deepEqual(queued(),[]);assert.equal(srv.rows['Ngân sách'][0][1],'Đổi');
+});
+
+test('L15. flushOnExit gửi tabs: [] và chỉ lệnh của tab đã tải; lệnh tab chưa tải không bị gửi',async()=>{
+  const s=lazy({sheet:rich(),before:()=>seed([{opId:'bu',type:'update',tab:'Ngân sách',id:'b1',fields:{'Khoản chi':'Đổi'}},todoOp('t9')])});
+  await s.load(TD.tabsFor('todo'));fetches.length=0;
+  s.flushOnExit();
+  const body=JSON.parse(fetches[0].options.body);
+  assert.deepEqual(body.ops.map(op=>op.id),['t9']);assert.deepEqual(body.tabs,[]);
+  assert.deepEqual(queued().map(op=>[op.id,!!op.sent]),[['b1',false],['t9',true]]);
+});
+
+test('L16. áp lại hàng đợi lên dữ liệu máy đã có sẵn thay đổi (thêm, sửa, xóa, đổi dòng cha) cho ra y như cũ',async()=>{
+  const ops=[{opId:'o1',type:'add',tab:'Công việc',id:'t9',row:['t9','Mới','Khác','normal','','','open','','']},
+    {opId:'o2',type:'update',tab:'Công việc',id:'t1',fields:{'Công việc':'Đã sửa'}},
+    {opId:'o3',type:'delete',tab:'Công việc',id:'t2'},
+    {opId:'o4',type:'update',tab:'Khách mời',id:'p1',fields:{'ID nhóm':'g2'}}];
+  const sheet=rich();
+  const mine=schema.stateFromRows(schema.applyOps(schema.rowsFor(sheet),ops).rows,sheet);   // máy đã lưu bản đã áp lệnh
+  const s=lazy({sheet,mine,before:()=>seed(ops)});
+  assert.deepEqual(rowsOf(s.view()),rowsOf(mine),'chưa tải gì: áp lệnh lên dữ liệu đã áp không đổi gì');
+  const old=lazy({sheet,mine:empty(),before:()=>seed(ops)});await old.connect();   // đường cũ: Sheet + lệnh
+  await s.connect();
+  assert.deepEqual(rowsOf(s.view()),rowsOf(old.view()));assert.equal(s.pendingCount(),4);
+});
+
+test('L17. GET dùng URL ?tabs=<mã hóa, nối dấu phẩy>; tải tất cả không có tham số; POST kèm tabs, bỏ tabs khi bằng cả 14 tab',async()=>{
+  newSrv(rich());memory.clear();local=empty();notices=[];remotes=[];infos=[];fetches.length=0;
+  const realFetch=root.fetch;
+  root.fetch=async(url,options)=>{fetches.push({url,options});
+    const tabs=options.method==='GET'?new URL(url).searchParams.get('tabs'):JSON.parse(options.body).tabs,list=tabs?tabs.split(',')?.filter(Boolean):null;
+    const body=options.method==='GET'?undefined:JSON.parse(options.body);
+    const reply=body?serverPost({ops:body.ops,tabs:body.tabs}):{ok:true,...tabsField(options.method==='GET'&&list?list:undefined),matrices:matricesOut(options.method==='GET'&&list?list:undefined)};
+    return {ok:true,status:200,json:async()=>JSON.parse(JSON.stringify(reply))};};
+  try{
+    const s=new root.SheetStore((m,e)=>notices.push([m,e]),()=>local,{onRemote:(st)=>{local=st}});
+    await s.load(['Cài đặt','Công việc']);
+    assert.equal(fetches[0].url,URL_+'?tabs='+encodeURIComponent('Cài đặt,Công việc'));assert.equal(fetches[0].options.method,'GET');
+    await s.connect();assert.equal(fetches[1].url,URL_);
+    edit(s,st=>{st.todos[0].title='Z'});await s.flush();
+    assert.deepEqual(JSON.parse(fetches.at(-1).options.body).tabs,['Công việc']);
+    await s.load(ALL);assert.equal(fetches.at(-1).url,URL_,'đủ 14 tab thì không gửi tabs');
+  }finally{root.fetch=realFetch}
+});
+
+test('L18. isFresh: tab vừa tải trong khoảng ms thì true; chưa tải thì false',async()=>{
+  const s=lazy();assert.equal(s.isFresh(['Công việc'],30000),false);
+  await s.load(TD.tabsFor('todo'));
+  assert.equal(s.isFresh(TD.tabsFor('todo'),30000),true);assert.equal(s.isFresh(['Ngân sách'],30000),false);assert.equal(s.isFresh(TD.tabsFor('todo'),-1),false);
+});
+
+test('L19. request khi rảnh chạy ngay; lỗi GET thì reject và không để store kẹt busy',async()=>{
+  const s=lazy({sheet:rich()});srv.failGets=1;
+  const p=s.request(TD.tabsFor('todo'));assert.equal(s.busy,true);
+  await assert.rejects(p,/Failed to fetch/);assert.equal(s.busy,false);
+  assert.ok(await s.request(TD.tabsFor('todo')));assert.equal(s.isLoaded(TD.tabsFor('todo')),true);
 });

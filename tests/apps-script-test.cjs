@@ -378,7 +378,99 @@ test('cùng một chuỗi lệnh 3 cấp: Code.gs và applyOps của web cho cù
 });
 
 test('tab cũ sai tiêu đề vẫn báo lỗi như trước',()=>{
-  reset();data['Ngân sách'][0][2]='Tên khác';
+  reset();data['Ngân sách'][0]=[...data['Ngân sách'][0]];data['Ngân sách'][0][2]='Tên khác';   // chép dòng tiêu đề: không sửa lên mảng dùng chung của sheet-schema
   const result=get();assert.equal(result.ok,false);assert.match(result.error,/Sai tiêu đề tab Ngân sách/);
 });
 
+
+// ---- Đọc theo danh sách tab (trường tùy chọn `tabs`) ----
+const getTabs=tabs=>JSON.parse(context.doGet({parameter:{tabs}}).content);
+// Ghi lại tab nào bị gọi getSheetByName, và mọi lần ghi (setValues, insertSheet, deleteRow) trong lúc chạy `fn`.
+function spyBook(fn){
+  const touched=[],writes=[],open=context.SpreadsheetApp.openById,realSheets={};
+  context.SpreadsheetApp.openById=id=>{const book=open(id);return{
+    getSheetByName:name=>{touched.push(name);const sheet=book.getSheetByName(name);if(!sheet)return sheet;
+      return new Proxy(sheet,{get:(target,key)=>key==='deleteRow'?row=>{writes.push('deleteRow');return target.deleteRow(row)}
+        :key==='getRange'?(...args)=>{const range=target.getRange(...args);return new Proxy(range,{get:(r,k)=>k==='setValues'?v=>{writes.push('setValues');return r.setValues(v)}:r[k].bind?r[k].bind(r):r[k]})}
+        :typeof target[key]==='function'?target[key].bind(target):target[key]})},
+    insertSheet:name=>{writes.push('insertSheet');return book.insertSheet(name)}}};
+  try{fn()}finally{context.SpreadsheetApp.openById=open}
+  return{touched,writes};
+}
+const shape=value=>JSON.parse(JSON.stringify(value));
+
+test('GET không có tabs: đủ 14 tab, không có trường tabs; chuỗi rỗng hoặc tabs sai kiểu cũng vậy',()=>{
+  reset();
+  for(const result of [get(),getTabs(''),getTabs('   '),getTabs(undefined)]){assert.equal(result.ok,true);assert.equal(Object.keys(result.matrices).length,14);assert.ok(!('tabs' in result))}
+});
+
+test('GET ?tabs=Cài đặt,Công việc: đúng 2 tab, 12 tab kia không bị gọi getSheetByName; có tabs trong phản hồi',()=>{
+  reset();let result;
+  const spy=spyBook(()=>{result=getTabs('Cài đặt,Công việc')});
+  assert.equal(result.ok,true);assert.deepEqual(shape(result.tabs),['Cài đặt','Công việc']);
+  assert.deepEqual(Object.keys(result.matrices).sort(),['Công việc','Cài đặt'].sort());
+  assert.deepEqual([...new Set(spy.touched)].sort(),['Công việc','Cài đặt'].sort(),'chỉ chạm hai tab');
+  assert.match(context.doGet({parameter:{tabs:'Công việc',callback:'__sheet_cb_x1'}}).content,/^__sheet_cb_x1\(\{"ok":true,"tabs":\["Công việc"\]/,'JSONP vẫn chạy');
+});
+
+test('tabs: tên lạ bị bỏ qua, tên trùng gộp, khoảng trắng quanh tên được cắt, theo thứ tự NAMES; nhận cả mảng',()=>{
+  reset();
+  const result=getTabs(' Công việc , Tab lạ,Cài đặt,Công việc,, ');
+  assert.equal(result.ok,true);assert.deepEqual(shape(result.tabs),['Cài đặt','Công việc']);
+  assert.deepEqual(Object.keys(result.matrices).sort(),['Công việc','Cài đặt'].sort());
+  const none=getTabs('Tab lạ');assert.equal(none.ok,true);assert.deepEqual(shape(none.tabs),[]);assert.deepEqual(none.matrices,{});
+  assert.deepEqual(shape(vm.runInContext("requestedTabs_(['Ngân sách',' Cài đặt ',42,null,'Ngân sách'])",context)),['Cài đặt','Ngân sách']);
+  assert.deepEqual(shape(vm.runInContext('requestedTabs_([])',context)),[]);
+  for(const bad of ['undefined','null','7','({})','true','""'])assert.equal(vm.runInContext('requestedTabs_('+bad+')',context),null,bad);
+});
+
+test('tab tùy chọn có tiêu đề lạ: có trong tabs, không có trong matrices, không bị ghi',()=>{
+  reset();data['Bàn tiệc']=[['Bàn','Khách'],['1','Anh Ba']];const before=JSON.stringify(data['Bàn tiệc']);
+  let result;const spy=spyBook(()=>{result=getTabs('Bàn tiệc,Công việc')});
+  assert.equal(result.ok,true);assert.deepEqual(shape(result.tabs),['Công việc','Bàn tiệc']);
+  assert.deepEqual(Object.keys(result.matrices),['Công việc']);
+  assert.equal(JSON.stringify(data['Bàn tiệc']),before);assert.deepEqual(spy.writes,[]);
+});
+
+test('thiếu tab Ngân sách: hỏi Công việc vẫn được; hỏi Ngân sách trả Thiếu tab',()=>{
+  reset();delete sheets['Ngân sách'];
+  const ok=getTabs('Công việc');assert.equal(ok.ok,true);assert.deepEqual(Object.keys(ok.matrices),['Công việc']);
+  const bad=getTabs('Công việc,Ngân sách');assert.equal(bad.ok,false);assert.match(bad.error,/Thiếu tab Ngân sách/);
+  assert.equal(get().ok,false,'không hỏi tab vẫn lỗi như cũ');
+});
+
+test('POST {ops}: trả 14 tab, không có tabs; POST {ops, tabs}: ghi đúng và chỉ trả tab nêu tên; tabs: [] trả matrices rỗng',()=>{
+  reset();
+  const all=post({ops:[op('add','Công việc','t1',{row:todoRow('t1','Việc 1')})]});
+  assert.equal(Object.keys(all.matrices).length,14);assert.ok(!('tabs' in all));
+  const some=post({ops:[op('add','Công việc','t2',{row:todoRow('t2','Việc 2')})],tabs:['Công việc','Tab lạ']});
+  assert.deepEqual(some.results.map(r=>r.status),['ok']);assert.deepEqual(shape(some.tabs),['Công việc']);
+  assert.deepEqual(Object.keys(some.matrices),['Công việc']);assert.deepEqual(some.matrices['Công việc'].slice(1).map(r=>r[1]),['t1','t2']);
+  const none=post({ops:[op('add','Công việc','t3',{row:todoRow('t3','Việc 3')})],tabs:[]});
+  assert.equal(none.ok,true);assert.deepEqual(none.results.map(r=>r.status),['ok']);assert.deepEqual(none.matrices,{});assert.deepEqual(shape(none.tabs),[]);
+  assert.deepEqual(rows('Công việc').map(r=>r[0]),['t1','t2','t3'],'cả ba lệnh đã ghi');
+});
+
+test('POST tabs sai kiểu (số, đối tượng, null): xử lý như không truyền, vẫn ghi và trả 14 tab',()=>{
+  reset();let i=0;
+  for(const tabs of [7,{a:1},null,true]){
+    const r=post({ops:[op('add','Công việc','k'+(++i),{row:todoRow('k'+i,'Việc '+i)})],tabs});
+    assert.equal(r.ok,true,JSON.stringify(tabs));assert.deepEqual(r.results.map(x=>x.status),['ok']);
+    assert.equal(Object.keys(r.matrices).length,14);assert.ok(!('tabs' in r));
+  }
+  assert.equal(rows('Công việc').length,4);
+});
+
+test('gửi lại cùng opId kèm tabs khác: vẫn là duplicate, không ghi lần hai',()=>{
+  reset();const add=op('add','Công việc','t9',{row:todoRow('t9','Mới')});
+  assert.deepEqual(post({ops:[add],tabs:['Công việc']}).results.map(r=>r.status),['ok']);
+  const again=post({ops:[add],tabs:['Cài đặt']});
+  assert.deepEqual(again.results.map(r=>r.status),['duplicate']);assert.deepEqual(Object.keys(again.matrices),['Cài đặt']);
+  assert.deepEqual(rows('Công việc').map(r=>r[0]),['t9']);
+});
+
+test('GET (có hoặc không tabs) trên Sheet đủ tab không gọi setValues, insertSheet, deleteRow',()=>{
+  reset();
+  const spy=spyBook(()=>{get();getTabs('Công việc,Bàn tiệc,Chi tiết đơn vị')});
+  assert.deepEqual(spy.writes,[]);
+});

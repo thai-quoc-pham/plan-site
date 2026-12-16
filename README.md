@@ -14,7 +14,7 @@ Website tĩnh HTML/CSS/JavaScript chạy trên GitHub Pages. Dữ liệu lịch 
   - Giá của đơn vị là Tổng tiền đã nhập; để trống thì lấy tổng giá các dịch vụ con. Nếu hai số khác nhau, website chỉ ghi chú, không tự sửa.
   - **Chọn đơn vị này** đưa đơn vị vào nhóm dự kiến chọn ở đầu danh sách, chọn được nhiều đơn vị. Chi phí của dịch vụ là tổng giá các đơn vị đã chọn; đơn vị chưa có giá tính là 0 và được báo riêng.
   - Xóa dịch vụ hỏi hai lần rồi xóa cả đơn vị và chi tiết của nó trên Sheet. Xóa đơn vị hỏi một lần và xóa cả chi tiết.
-  - Website vẫn tải cả Sheet một lần khi mở trang; chỉ phần hiển thị là dựng riêng đơn vị và dịch vụ con của dịch vụ đang chọn. Chi phí và biểu đồ luôn tính đủ mọi dịch vụ.
+  - Mở tab này, website chỉ tải `Cài đặt` và ba tab Sheet của So sánh dịch vụ (xem [Cách đồng bộ](#cách-đồng-bộ)); trang chỉ dựng đơn vị và dịch vụ con của dịch vụ đang chọn. Chi phí và biểu đồ luôn tính đủ mọi dịch vụ.
 - **Khách mời:** thống kê cơ cấu xác nhận và theo nhóm, theo dõi thiệp đã gửi (bấm biểu tượng gửi, hoặc đánh dấu cả nhóm), bộ lọc thiệp mời, sắp xếp A-Z, cảnh báo khách trùng tên/số điện thoại và bàn vượt sức chứa, liên kết Gọi/Zalo từ số điện thoại.
 
 ## Quy ước màu
@@ -34,6 +34,7 @@ Màu của thẻ số liệu, thẻ thống kê và nhãn trạng thái đi theo
 | `charts.js` | Biểu đồ SVG/HTML, không thư viện (thuần, có test) |
 | `xlsx.js` | Xuất/nhập Excel XLSX và CSV (có test) |
 | `sheet-schema.js`, `sheet-sync.js`, `sheet-config.js` | Sơ đồ dữ liệu và đồng bộ Google Sheets |
+| `tab-data.js` | Mỗi tab web cần tải những tab Sheet nào, kèm tab cha và tab con (thuần, có test) |
 | `backups.js` | Bản sao dữ liệu trên máy trước khi thay thế (có test) |
 | `apps-script/Code.gs` | Mã dán vào Apps Script |
 | `tests/` | Kiểm thử Node.js, chạy bằng `npm test` (không cần cài gói) |
@@ -46,12 +47,14 @@ Mục tiêu ngân sách được lưu trong tab `Cài đặt` của Sheet (khóa
 1. Mở file Google Sheets của bạn bằng tài khoản có quyền chỉnh sửa. Vào **Tiện ích mở rộng → Apps Script**. Xóa mã mẫu trong `Code.gs`, rồi dán toàn bộ nội dung tệp [apps-script/Code.gs](./apps-script/Code.gs). Lưu dự án.
 2. Trong Apps Script, chọn **Triển khai → Triển khai mới → Ứng dụng web**. Chọn **Thực thi với tư cách: Tôi** và **Ai có quyền truy cập: Bất kỳ ai** (không chọn mục bắt buộc có Tài khoản Google). Nhấn **Triển khai**, cấp quyền cho chính tài khoản sở hữu Sheet nếu Google yêu cầu.
 3. Sao chép **URL ứng dụng web** kết thúc bằng `/exec`. Dán vào `webAppUrl` trong [sheet-config.js](./sheet-config.js). Không dùng URL thử nghiệm kết thúc bằng `/dev`.
-4. Chạy `http://127.0.0.1:5500/` bằng Live Server rồi mở tab ẩn danh. Trang sẽ tự tải Sheet. Thử thêm một công việc và kiểm tra tab `Công việc` trong Sheet. Khi dòng trạng thái báo **Đã đồng bộ Google Sheets**, bản ghi đã được đọc lại và xác nhận. Không cần đăng nhập Google trên website.
-5. Đưa `index.html`, `styles.css`, `app.js`, `stats.js`, `seating.js`, `restaurant.js`, `services.js`, `charts.js`, `xlsx.js`, `backups.js`, `sheet-config.js`, `sheet-schema.js`, `sheet-sync.js` lên cùng một nhánh GitHub. Vào **Settings → Pages → Deploy from a branch**, chọn nhánh chính và thư mục `/ (root)`. Mở URL Pages để thử tiếp. Apps Script không cần thêm GitHub Pages vào OAuth origins.
+4. Chạy `http://127.0.0.1:5500/` bằng Live Server rồi mở tab ẩn danh. Trang sẽ tự tải dữ liệu của tab đang mở từ Sheet. Thử thêm một công việc và kiểm tra tab `Công việc` trong Sheet. Khi dòng trạng thái báo **Đã đồng bộ Google Sheets**, bản ghi đã được đọc lại và xác nhận. Không cần đăng nhập Google trên website.
+5. Đưa `index.html`, `styles.css`, `app.js`, `stats.js`, `seating.js`, `restaurant.js`, `services.js`, `charts.js`, `xlsx.js`, `backups.js`, `sheet-config.js`, `sheet-schema.js`, `tab-data.js`, `sheet-sync.js` lên cùng một nhánh GitHub. Vào **Settings → Pages → Deploy from a branch**, chọn nhánh chính và thư mục `/ (root)`. Mở URL Pages để thử tiếp. Apps Script không cần thêm GitHub Pages vào OAuth origins.
 
 Nếu sửa mã Apps Script sau khi triển khai, vào **Triển khai → Quản lý các bản triển khai → Chỉnh sửa → Phiên bản mới → Triển khai** để URL `/exec` dùng mã mới.
 
 ## Cách đồng bộ
+
+**Nên làm với bản cập nhật tải theo từng tab (16/12/2026), trước khi phát hành web:** dán lại toàn bộ [apps-script/Code.gs](./apps-script/Code.gs), rồi **Triển khai → Quản lý các bản triển khai → Chỉnh sửa → Phiên bản mới → Triển khai** (giữ nguyên URL `/exec`). Các tab, cột và dữ liệu trên Sheet không đổi, không có bước chuyển đổi nào. Web cũ vẫn chạy đúng với `Code.gs` mới. Nếu phát hành web trước, web mới vẫn chạy đúng với `Code.gs` cũ nhưng không nhanh hơn, vì `Code.gs` cũ luôn trả cả mười bốn tab.
 
 **Bắt buộc với bản cập nhật So sánh dịch vụ (16/12/2026), làm trước khi phát hành web:** dán lại toàn bộ [apps-script/Code.gs](./apps-script/Code.gs), rồi **Triển khai → Quản lý các bản triển khai → Chỉnh sửa → Phiên bản mới → Triển khai** (giữ nguyên URL `/exec`). Bản này thêm ba tab (tổng cộng mười bốn tab); Apps Script tự tạo khi chưa có:
 
@@ -73,7 +76,23 @@ Nếu chưa dán mã mới, các tab khác vẫn đồng bộ bình thường. T
 
 **Bắt buộc sau lần cập nhật ghi theo từng dòng (13/12/2026):** dán lại toàn bộ [apps-script/Code.gs](./apps-script/Code.gs) vào trình soạn Apps Script, rồi **Triển khai → Quản lý các bản triển khai → Chỉnh sửa → Phiên bản mới → Triển khai** (giữ nguyên URL `/exec`). Khi Apps Script còn là bản cũ, website báo “Cần triển khai lại Apps Script” và **không ghi gì lên Sheet** (thay đổi vẫn nằm trong hàng đợi trên máy, gửi tiếp sau khi triển khai). Ngược lại, Code.gs mới từ chối trang web cũ còn trong bộ nhớ trình duyệt (“Trang web đang là bản cũ”), nên trang cũ không thể ghi đè cả tab.
 
-- **Google Sheet là dữ liệu gốc.** Mở trang: website tải mười bốn tab từ Sheet và hiển thị đúng dữ liệu đó (cộng các thay đổi còn chờ gửi). Dữ liệu cũ trên máy khác Sheet được lưu thành bản sao trong Cài đặt, **không bao giờ được ghi lên Sheet một cách tự động**. Vì vậy dữ liệu trên máy bị trống hay hỏng cũng không làm trống Sheet.
+- **Đang ở tab nào thì chỉ tải dữ liệu của tab đó.** `Cài đặt` luôn được tải kèm:
+
+  | Tab web | Tab Sheet được tải cùng `Cài đặt` |
+  |---|---|
+  | Lịch trình | Lịch trình, Checklist |
+  | To-do | Công việc |
+  | Khách mời (gồm Xếp bàn) | Nhóm khách, Khách mời, Bàn tiệc |
+  | Ngân sách | Ngân sách, Nhóm khách, Khách mời |
+  | Nhà hàng | Nhà hàng, Dịch vụ nhà hàng, Bàn tiệc |
+  | So sánh dịch vụ | Loại dịch vụ, Đơn vị cung cấp, Chi tiết đơn vị |
+
+  - Máy đã có dữ liệu của tab: hiện ngay, xem và sửa được, rồi tải bản mới một lần. Tải lỗi thì giữ dữ liệu đang có và báo ở dòng trạng thái.
+  - Máy chưa có: hiện khung “Đang tải dữ liệu…”, menu vẫn dùng được. Tải lỗi thì báo lý do kèm nút **Thử lại**; website không hiện danh sách trống hay dữ liệu mẫu thay cho Sheet.
+  - Quay lại tab vừa tải chưa quá 30 giây thì không tải lại. Với `Code.gs` cũ, đã tải một lần là đủ mười bốn tab nên chuyển tab không tải lại.
+  - Đang mở popup, kéo thả hoặc ghép chữ tiếng Việt thì dữ liệu mới được thay vào sau khi xong. Ô tìm kiếm và ô thêm nhanh giữ nguyên chữ đang gõ.
+- **Thao tác cần đủ dữ liệu** tải các tab cần trước khi chạy (tab vừa tải chưa quá 30 giây thì dùng luôn): xuất JSON, khôi phục bản sao, **Thêm dòng thiếu** và khôi phục JSON cần đủ mười bốn tab; thêm nội dung mẫu cần nhóm tab của mục đó. Không tải được (vd. mất mạng) thì khôi phục và thêm mẫu không chạy, website báo lý do. Riêng xuất JSON: nếu máy đã có đủ mười bốn tab thì website hỏi có xuất bản đang có trên máy không.
+- **Google Sheet là dữ liệu gốc.** Website hiển thị đúng dữ liệu vừa tải từ Sheet (cộng các thay đổi còn chờ gửi). Dữ liệu cũ trên máy khác Sheet được lưu thành bản sao trong Cài đặt, **không bao giờ được ghi lên Sheet một cách tự động**. Vì vậy dữ liệu trên máy bị trống hay hỏng cũng không làm trống Sheet.
 - **Mỗi thao tác chỉ đụng đúng dòng đó.** Thêm, sửa, xóa hoặc đánh dấu trên web tạo một lệnh theo ID (`add`, `update`, `delete`), xếp vào hàng đợi trên máy rồi gửi. Apps Script tìm dòng theo cột ID (tab Cài đặt: cột `Khóa`):
   - thêm: chưa có ID thì thêm dòng cuối; đã có thì **không ghi gì** (lệnh gửi lại, kể cả sau nhiều giờ, không ghi đè dữ liệu mới hơn). Dòng cuối tab chỉ được dùng lại khi thật sự trống; dòng gõ tay chưa có ID được giữ nguyên (nhưng website sẽ báo lỗi “thiếu ID/khóa” cho đến khi bạn điền ID hoặc xóa dòng đó trên Sheet);
   - sửa: chỉ ghi các ô đã đổi, các ô khác giữ bản trên Sheet, nên hai nơi sửa hai ô khác nhau của cùng một dòng đều được giữ; cùng một ô thì lần ghi sau thắng;
@@ -83,17 +102,18 @@ Nếu chưa dán mã mới, các tab khác vẫn đồng bộ bình thường. T
   - nội dung bắt đầu bằng `=` (vd. `=))`) được lưu thành chữ, không thành công thức (Apps Script ghi thêm dấu `'` phía trước và bỏ dấu đó khi đọc; vì vậy nội dung tự gõ bắt đầu bằng `'=` sẽ mất dấu `'`);
   - một lệnh sai (vd. ô dài hơn 10.000 ký tự) chỉ bị loại riêng, các lệnh khác vẫn được ghi; website lưu bản sao trên máy trong Cài đặt rồi báo lý do, nên hàng đợi không bị kẹt.
   Apps Script nhớ mã lệnh đã làm trong 6 giờ: lệnh gửi lại (mất phản hồi, gửi khi đóng trang) không được làm lần hai. Không có lệnh nào xóa hay ghi lại cả tab; một lần gửi có tối đa 50 lệnh xóa, và một thao tác trên web xóa hơn 3 dòng cùng lúc thì website không gửi các lệnh xóa đó (không tính checklist, dịch vụ con và các dòng bị xóa theo dòng cha).
-- Mất mạng hoặc Apps Script tạm lỗi khi gửi: lệnh vẫn nằm trong hàng đợi trên máy, website tự thử lại (2, 5, 15, 30, 60 giây) và thử ngay khi có mạng lại hoặc khi quay lại trang. Nếu lần tải Sheet lúc mở trang thất bại, website tự tải lại khi có mạng lại hoặc khi quay lại trang, rồi gửi các thay đổi đã làm trong lúc chờ. Dòng trạng thái cho biết số thay đổi chờ gửi; nút **Cài đặt → Thử đồng bộ lại** thử ngay.
+- Mất mạng hoặc Apps Script tạm lỗi khi gửi: lệnh vẫn nằm trong hàng đợi trên máy, website tự thử lại (2, 5, 15, 30, 60 giây) và thử ngay khi có mạng lại hoặc khi quay lại trang. Nếu tab đang mở chưa tải được từ Sheet, website tự tải lại khi có mạng lại hoặc khi quay lại trang, rồi gửi các thay đổi đã làm trong lúc chờ. Dòng trạng thái cho biết số thay đổi chờ gửi; nút **Cài đặt → Thử đồng bộ lại** thử ngay.
 - **Cài đặt → Bỏ thay đổi chưa gửi:** dùng khi một thay đổi bị Apps Script từ chối mãi. Website lưu bản sao rồi trở về dữ liệu trên Sheet.
 - Đóng trang khi còn thay đổi chưa gửi: trình duyệt hỏi xác nhận trước khi rời trang, và website cố gửi lần cuối khi trang đóng.
-- Mở website ở nhiều tab cùng trình duyệt: chỉ một tab gửi lên Google Sheets; các tab khác hiện “Tab khác đang đồng bộ Google Sheets”, vẫn sửa được, và lệnh của chúng nằm trong hàng đợi chung để tab kia gửi. Khi đóng tab đó, một tab còn lại tự nhận việc đồng bộ.
-- Bản sao trên máy: trước khi dữ liệu trên máy bị thay thế (tải từ Sheets, khôi phục, bỏ thay đổi chưa gửi), website lưu một bản sao trong trình duyệt (giữ 10 bản gần nhất). Ở **Cài đặt → Bản sao trên máy**: **Khôi phục** ghi các dòng trong bản sao lên Sheet (thêm hoặc sửa); **Thêm dòng thiếu** chỉ thêm những dòng Sheet chưa có. Cả hai không xóa dòng nào trên Sheet. Khôi phục JSON cũng vậy. Khi bộ nhớ trình duyệt đầy, website bỏ dần bản sao cũ nhất để lưu dữ liệu đang dùng.
+- Mở website ở nhiều tab cùng trình duyệt: chỉ một tab gửi lên Google Sheets; các tab khác hiện “Tab khác đang đồng bộ Google Sheets”, vẫn sửa được, và lệnh của chúng nằm trong hàng đợi chung để tab kia gửi. Khi đóng tab đó, một tab còn lại tự nhận việc đồng bộ. Tab khác cần dữ liệu chưa có trên máy thì nhờ tab đang đồng bộ tải giúp.
+- **Hạn chế đã biết:** mở website ở hai tab trình duyệt và sửa ở cả hai gần như cùng lúc có thể làm mất một thay đổi chưa gửi. Lỗi này có từ trước bản tải theo từng tab và chưa sửa. Nên chỉ sửa ở một tab tại một thời điểm.
+- Bản sao trên máy: trước khi dữ liệu trên máy bị thay thế (tải từ Sheets, khôi phục, bỏ thay đổi chưa gửi), website lưu một bản sao trong trình duyệt (giữ 10 bản gần nhất). Khi tự tải theo tab, mỗi lần mở trang chỉ lưu tối đa một bản “Trước khi tải từ Sheets”. Tab nào chưa tải thì tên bản sao ghi “chưa gồm: …”. Ở **Cài đặt → Bản sao trên máy**: **Khôi phục** ghi các dòng trong bản sao lên Sheet (thêm hoặc sửa); **Thêm dòng thiếu** chỉ thêm những dòng Sheet chưa có. Cả hai không xóa dòng nào trên Sheet. Khôi phục JSON cũng vậy. Khi bộ nhớ trình duyệt đầy, website bỏ dần bản sao cũ nhất để lưu dữ liệu đang dùng.
 - Không còn nút “Xóa tất cả dữ liệu” và “Ghi dữ liệu máy lên Sheets”: muốn xóa hàng loạt, hãy xóa trực tiếp trên Google Sheets rồi bấm **Tải từ Sheets**.
 - Cột `STT` ở A được tự đánh số theo các dòng có ID/khóa ở B, kể cả khi thêm dòng trực tiếp trong Sheet. Đây chỉ là số để xem; không dùng STT thay cho ID và không sửa công thức trong cột A. ID cũ và các liên kết `ID sự kiện`, `ID nhóm` được giữ nguyên.
 - Form sửa giữ nguyên các cột không có trên form (vd. `Nguồn`) và giá trị gõ tay trên Sheet không nằm trong danh sách chọn; ô ngày/giờ có giá trị sai định dạng hiện thành ô chữ để không bị xóa trống khi lưu.
 - Nút **Sửa tên và ngày cưới** ở góc phải trên cập nhật tên, ngày, số ngày đếm ngược và phần cài đặt. Ngày của từng sự kiện và hạn công việc giữ nguyên.
-- Khi URL Apps Script còn trống, dịch vụ không hoạt động, hoặc Apps Script vẫn là bản triển khai từ trước lần cập nhật cột `STT` (xem đầu trang), website vẫn lưu trên trình duyệt nhưng **chưa ghi lên Sheet**. Khi dịch vụ chỉ tạm lỗi, website tự tải lại Sheet lúc có mạng lại hoặc lúc quay lại trang; hoặc bấm **Cài đặt → Thử đồng bộ lại**. Không coi dòng trạng thái này là đã đồng bộ.
-- Thay đổi làm trực tiếp trên Sheet hiện trên web sau lần gửi tiếp theo (phản hồi mỗi lần gửi kèm dữ liệu Sheet mới nhất), khi mở lại trang, hoặc khi bấm **Tải từ Sheets** (dữ liệu trên máy được lưu thành bản sao trước khi thay).
+- Khi URL Apps Script còn trống, dịch vụ không hoạt động, hoặc Apps Script vẫn là bản triển khai từ trước lần cập nhật cột `STT` (xem đầu trang), website vẫn lưu thay đổi trên trình duyệt nhưng **chưa ghi lên Sheet** (đã điền URL mà máy chưa có dữ liệu của tab thì phải tải được mới sửa được). Khi dịch vụ chỉ tạm lỗi, website tự tải lại Sheet lúc có mạng lại hoặc lúc quay lại trang; hoặc bấm **Cài đặt → Thử đồng bộ lại**. Không coi dòng trạng thái này là đã đồng bộ.
+- Thay đổi làm trực tiếp trên Sheet hiện trên web khi mở tab web có dữ liệu đó (tab vừa tải chưa quá 30 giây thì chưa tải lại), khi mở lại trang, hoặc khi bấm **Tải từ Sheets** (tải đủ mười bốn tab; dữ liệu trên máy được lưu thành bản sao trước khi thay). Sau mỗi lần gửi, website chỉ nhận lại nhóm tab Sheet vừa ghi, gồm cả tab cha và tab con. Với `Code.gs` cũ, mỗi lần gửi vẫn nhận lại cả mười bốn tab, nhưng chuyển tab không tải lại.
 
 ## Quyền truy cập và dữ liệu cá nhân
 
@@ -103,6 +123,6 @@ Mã Apps Script cố định ID Sheet, chỉ cho phép mười bốn tab, kiểm
 
 ## Kiểm thử và sao lưu
 
-Chạy `npm test` (hoặc từng tệp trong `tests/` bằng `node`) để kiểm tra mã không cần tài khoản Google. `tests/render-test.cjs` dựng giao diện với DOM giả để bắt lỗi hiển thị, nhưng không thay thế việc thử trên trình duyệt thật. Kiểm thử thật với Google Sheets chỉ thực hiện được sau khi bạn triển khai Apps Script và điền URL `/exec`.
+Chạy `npm test` (hoặc từng tệp trong `tests/` bằng `node`) để kiểm tra mã không cần tài khoản Google. `tests/render-test.cjs` dựng giao diện với DOM giả để bắt lỗi hiển thị, nhưng không thay thế việc thử trên trình duyệt thật. `tests/tab-data-test.cjs` kiểm tra nhóm tab Sheet của từng tab web; `tests/lazy-load-e2e-test.cjs` chạy phần đồng bộ của web với `Code.gs` trên Sheet giả để kiểm tra tải theo từng tab không làm mất, trùng hay ghi đè dòng. Kiểm thử thật với Google Sheets chỉ thực hiện được sau khi bạn triển khai Apps Script và điền URL `/exec`.
 
 Trong **Cài đặt**, bạn có thể xuất/khôi phục JSON. Các mục vẫn hỗ trợ xuất Excel/CSV; khách mời hỗ trợ nhập Excel/CSV. Khi sửa trực tiếp trong Sheet, giữ nguyên hàng tiêu đề và cột ID; ngày dùng `YYYY-MM-DD`, giờ `HH:MM`. Apps Script ghi các cột chữ ở định dạng văn bản để giữ số 0 đầu của số điện thoại; nếu một số đã mất số 0 từ trước, hãy sửa lại một lần trên web.
