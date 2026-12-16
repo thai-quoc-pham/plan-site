@@ -1,7 +1,7 @@
   /**
    * Dán vào Extensions → Apps Script của chính file Google Sheets này.
    * Triển khai Web app: Execute as me; Who has access: Anyone.
-   * Endpoint chỉ đọc/ghi mười một tab được khai báo, không dùng DriveApp.
+   * Endpoint chỉ đọc/ghi mười bốn tab được khai báo, không dùng DriveApp.
    */
   const SPREADSHEET_ID = '1s2dMJTbWsNWWQVhfWqozZsfrl6300EFnG5x1euFo7qw';
   const COLUMNS = {
@@ -15,17 +15,20 @@
     'Bàn tiệc': ['ID', 'Mã bàn', 'Sức chứa', 'Phía', 'Vị trí', 'Ghi chú', 'Thứ tự'],
     'Ràng buộc chỗ ngồi': ['ID', 'Khách A', 'Khách B', 'Loại'],
     'Nhà hàng': ['ID', 'Phía', 'Tên nhà hàng', 'Địa chỉ', 'Người liên hệ', 'Số điện thoại', 'Sảnh', 'Số bàn dự kiến', 'VAT (%)', 'Đã chốt', 'Ghi chú', 'Thứ tự'],
-    'Dịch vụ nhà hàng': ['ID', 'ID nhà hàng', 'Tên dịch vụ', 'Nhóm', 'Đơn giá (VND)', 'Đơn vị', 'Số lượng', 'Đã chọn', 'Ghi chú', 'Thứ tự']
+    'Dịch vụ nhà hàng': ['ID', 'ID nhà hàng', 'Tên dịch vụ', 'Nhóm', 'Đơn giá (VND)', 'Đơn vị', 'Số lượng', 'Đã chọn', 'Ghi chú', 'Thứ tự'],
+    'Loại dịch vụ': ['ID', 'Tên dịch vụ', 'Ghi chú', 'Thứ tự'],
+    'Đơn vị cung cấp': ['ID', 'ID dịch vụ', 'Tên đơn vị', 'Địa chỉ', 'Số điện thoại', 'Link', 'Tổng tiền (VND)', 'Dự kiến chọn', 'Đánh giá', 'Ghi chú', 'Thứ tự'],
+    'Chi tiết đơn vị': ['ID', 'ID đơn vị', 'Dịch vụ con', 'Giá tiền (VND)', 'Thứ tự']
   };
-  // Bốn tab thêm sau: Sheet cũ chưa có (hoặc có mà trống) thì được tự tạo/ghi tiêu đề (không cột STT). Có sẵn mà khác
+  // Bảy tab thêm sau: Sheet cũ chưa có (hoặc có mà trống) thì được tự tạo/ghi tiêu đề (không cột STT). Có sẵn mà khác
   // tiêu đề (vd. tab riêng của người dùng trùng tên) thì coi như chưa có: không đọc, không ghi. Tab khác thiếu vẫn là lỗi.
-  const OPTIONAL = ['Bàn tiệc', 'Ràng buộc chỗ ngồi', 'Nhà hàng', 'Dịch vụ nhà hàng'];
+  const OPTIONAL = ['Bàn tiệc', 'Ràng buộc chỗ ngồi', 'Nhà hàng', 'Dịch vụ nhà hàng', 'Loại dịch vụ', 'Đơn vị cung cấp', 'Chi tiết đơn vị'];
   const foreign_ = name => 'Tab ' + name + ' trên Google Sheets có tiêu đề khác (có thể là tab riêng trùng tên), nên website không ghi vào. Hãy đổi tên tab đó.';
   const NAMES = Object.keys(COLUMNS);
 const HEADERS = Object.fromEntries(NAMES.map(name => [name, ['STT'].concat(COLUMNS[name])]));
-  const BOOLEAN_COLS = {'Lịch trình':11,'Checklist':4,'Khách mời':9,'Nhà hàng':10,'Dịch vụ nhà hàng':8};
+  const BOOLEAN_COLS = {'Lịch trình':11,'Checklist':4,'Khách mời':9,'Nhà hàng':10,'Dịch vụ nhà hàng':8,'Đơn vị cung cấp':8};
   // Mọi cột khác được ghi dạng văn bản, để Sheets không đổi "0901234567" thành 901234567 hay tự đổi chuỗi ngày.
-  const NUMBER_COLS = {'Nhóm khách':[3],'Khách mời':[5,7],'Ngân sách':[4,5,6],'Bàn tiệc':[3,7],'Nhà hàng':[8,9,12],'Dịch vụ nhà hàng':[5,7,10]};
+  const NUMBER_COLS = {'Nhóm khách':[3],'Khách mời':[5,7],'Ngân sách':[4,5,6],'Bàn tiệc':[3,7],'Nhà hàng':[8,9,12],'Dịch vụ nhà hàng':[5,7,10],'Loại dịch vụ':[4],'Đơn vị cung cấp':[7,9,11],'Chi tiết đơn vị':[4,5]};
 
   function output_(value, callback) {
     const json = JSON.stringify(value);
@@ -79,7 +82,7 @@ function dataRows_(matrix) {
   return matrix.slice(1).map(row => matrix[0][0] === 'STT' ? row.slice(1) : row);
 }
 
-  // Đọc mười một tab, không khóa: người gọi tự giữ khóa.
+  // Đọc mười bốn tab, không khóa: người gọi tự giữ khóa.
   function read_(book) {
     const matrices = {};
     NAMES.forEach(name => { const matrix = matrix_(book, name); if (matrix) matrices[name] = matrix; });
@@ -103,9 +106,10 @@ function dataRows_(matrix) {
   // ---- Ghi theo lệnh: mỗi lệnh chỉ đụng các dòng có đúng ID, không bao giờ xóa hay ghi lại cả tab. ----
   // {opId, type:'add', tab, id, row} thêm cuối; ID đã có thì không ghi gì, trả 'exists'
   // {opId, type:'update', tab, id, fields:{tên cột: giá trị}} chỉ ghi các ô nêu tên; không có ID thì trả 'missing'
-  // {opId, type:'delete', tab, id} xóa dòng; xóa sự kiện/nhóm/nhà hàng thì xóa luôn checklist/khách/dịch vụ của nó
-  const PARENTS = {'Checklist':'Lịch trình','Khách mời':'Nhóm khách','Dịch vụ nhà hàng':'Nhà hàng'};
-  const CHILDREN = {'Lịch trình':'Checklist','Nhóm khách':'Khách mời','Nhà hàng':'Dịch vụ nhà hàng'};
+  // {opId, type:'delete', tab, id} xóa dòng; xóa sự kiện/nhóm/nhà hàng thì xóa luôn checklist/khách/dịch vụ của nó;
+  // xóa Loại dịch vụ thì xóa luôn Đơn vị cung cấp rồi Chi tiết đơn vị (cháu trước, con sau, cha cuối: lỗi giữa chừng không để dòng mồ côi)
+  const PARENTS = {'Checklist':'Lịch trình','Khách mời':'Nhóm khách','Dịch vụ nhà hàng':'Nhà hàng','Đơn vị cung cấp':'Loại dịch vụ','Chi tiết đơn vị':'Đơn vị cung cấp'};
+  const CHILDREN = {'Lịch trình':'Checklist','Nhóm khách':'Khách mời','Nhà hàng':'Dịch vụ nhà hàng','Loại dịch vụ':'Đơn vị cung cấp','Đơn vị cung cấp':'Chi tiết đơn vị'};
   const MAX_OPS = 500, MAX_DELETES = 50, OP_TTL = 21600;   // MAX_DELETES đếm lệnh xóa hợp lệ; opId đã làm được nhớ 6 giờ: gửi lại không làm lần hai
 
   function cell_(value) {
@@ -153,9 +157,11 @@ function dataRows_(matrix) {
     return tabs[name];
   }
 
+  // `id` là một chuỗi, hoặc một Set các ID (tìm dòng con của nhiều dòng cha một lượt).
+  const matcher_ = id => typeof id === 'string' ? value => value === id : value => value !== '' && id.has(value);
   function indexes_(t, id, column) {
-    const found = [];
-    t.rows.forEach((row, index) => { if (String(row[column || 0]) === id) found.push(index); });
+    const found = [], match = matcher_(id);
+    t.rows.forEach((row, index) => { if (match(String(row[column || 0]))) found.push(index); });
     return found;
   }
 
@@ -163,9 +169,10 @@ function dataRows_(matrix) {
   // sau khi tab được đọc (khóa của script không chặn được họ). Lệch thì đọc lại cả tab và tìm lại một lần.
   function locate_(book, tabs, name, id, column) {
     column = column || 0;
+    const match = matcher_(id);
     for (let attempt = 0; ; attempt++) {
       const t = tab_(book, tabs, name), found = indexes_(t, id, column);
-      if (attempt || found.every(index => String(t.sheet.getRange(index + 2, t.first + column).getValue()) === id)) return found;
+      if (attempt || found.every(index => match(String(t.sheet.getRange(index + 2, t.first + column).getValue())))) return found;
       delete tabs[name];
     }
   }
@@ -212,6 +219,16 @@ function dataRows_(matrix) {
     });
   }
 
+  // Xóa dây chuyền các dòng con, cháu của những dòng cha có ID trong `ids`: lấy ID dòng con trước, xóa cháu, rồi mới xóa con.
+  // Mỗi lệnh gửi lại đều tính lại từ Sheet, nên lượt bị ngắt giữa chừng (timeout) được dọn nốt. Tab con "foreign" thì bỏ qua.
+  function cascade_(book, tabs, tab, ids) {
+    const child = CHILDREN[tab];
+    if (!child || tab_(book, tabs, child).foreign) return;
+    const found = locate_(book, tabs, child, ids, 1);
+    cascade_(book, tabs, child, new Set(found.map(index => String(tabs[child].rows[index][0])).filter(Boolean)));
+    deleteRows_(tabs[child], locate_(book, tabs, child, ids, 1));
+  }
+
   function apply_(book, tabs, op) {
     const parent = PARENTS[op.tab];
     if (op.type === 'add') {
@@ -234,11 +251,18 @@ function dataRows_(matrix) {
       }));
       return 'ok';
     }
-    const child = CHILDREN[op.tab];
-    if (child) { const list = locate_(book, tabs, child, op.id, 1); deleteRows_(tabs[child], list); }
+    cascade_(book, tabs, op.tab, new Set([op.id]));
     // Tìm dòng cha sau khi xóa xong dòng con, để khoảng hở giữa lúc kiểm tra và lúc xóa là nhỏ nhất.
     const list = locate_(book, tabs, op.tab, op.id); deleteRows_(tabs[op.tab], list);
     return 'ok';
+  }
+
+  // Tên tab "foreign" (tiêu đề lạ) mà lệnh này phải đọc hoặc ghi: tab của lệnh, hoặc tab cha khi thêm dòng / đổi cột cha. Không có thì trả ''.
+  function foreignTab_(book, tabs, op) {
+    const names = [op.tab];
+    const parent = PARENTS[op.tab];
+    if (parent && (op.type === 'add' || (op.type === 'update' && COLUMNS[op.tab][1] in op.fields))) names.push(parent);
+    return names.find(name => OPTIONAL.includes(name) && tab_(book, tabs, name).foreign) || '';
   }
 
   function doPost(e) {
@@ -265,7 +289,7 @@ function dataRows_(matrix) {
       const book = SpreadsheetApp.openById(SPREADSHEET_ID), tabs = {};
       const results = ops.map(op => op.rejected ? {opId:op.opId, status:'rejected', error:op.rejected}
         : done['op:' + op.opId] ? {opId:op.opId, status:'duplicate'}
-        : OPTIONAL.includes(op.tab) && tab_(book, tabs, op.tab).foreign ? {opId:op.opId, status:'rejected', error:foreign_(op.tab)}
+        : foreignTab_(book, tabs, op) ? {opId:op.opId, status:'rejected', error:foreign_(foreignTab_(book, tabs, op))}
         : {opId:op.opId, status:apply_(book, tabs, op)});
       SpreadsheetApp.flush();
       cache.putAll(Object.fromEntries(ops.map(op => ['op:' + op.opId, '1'])), OP_TTL);

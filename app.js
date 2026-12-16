@@ -161,7 +161,7 @@ function todoTemplate(d,includeExtended=false){
  ];
  return (includeExtended?[...reference,...rows]:reference).map(([category,title,days,priority,assignee,notes])=>({id:id(),title,category,priority,due:d?incDate(d,-days):'',assignee,status:'open',notes,origin:includeExtended&&rows.some(r=>r[1]===title)?'extra':'reference'}));
 }
-const defaultState=()=>{const meta={bride:'Dâu',groom:'Rể',weddingDate:'',venue:'',tableSize:10,budgetTarget:''};return{version:CURRENT_VERSION,meta,schedule:scheduleTemplate(meta.weddingDate),todos:todoTemplate(meta.weddingDate),budget:[],guestGroups:initialGroups.map(name=>({id:id(),name,guests:[]})),tables:[],seatRules:[],restaurants:[],restaurantServices:[]}};
+const defaultState=()=>{const meta={bride:'Dâu',groom:'Rể',weddingDate:'',venue:'',tableSize:10,budgetTarget:''};return{version:CURRENT_VERSION,meta,schedule:scheduleTemplate(meta.weddingDate),todos:todoTemplate(meta.weddingDate),budget:[],guestGroups:initialGroups.map(name=>({id:id(),name,guests:[]})),tables:[],seatRules:[],restaurants:[],restaurantServices:[],serviceTypes:[],vendors:[],vendorItems:[]}};
 function normalizeState(o){
  if(!o||typeof o!=='object')throw Error('Tệp dữ liệu không hợp lệ.');
  const meta={bride:'Dâu',groom:'Rể',weddingDate:'',venue:'',tableSize:10,budgetTarget:'',...(o.meta||{})};
@@ -180,6 +180,14 @@ function normalizeState(o){
  x.restaurants=(Array.isArray(o.restaurants)?o.restaurants:[]).filter(r=>r&&typeof r==='object'&&Object.hasOwn(Rest.SIDES,r.side)).map(r=>{const chosen=!!r.chosen&&!chosenSides.has(r.side);if(chosen)chosenSides.add(r.side);return{id:r.id||id(),side:r.side,name:String(r.name??''),address:String(r.address??''),contact:String(r.contact??''),phone:String(r.phone??''),hall:String(r.hall??''),tables:optNum(r.tables,Infinity,true),vat:optNum(r.vat,100),chosen,note:String(r.note??'')}});
  const known=new Set(x.restaurants.map(r=>r.id));
  x.restaurantServices=(Array.isArray(o.restaurantServices)?o.restaurantServices:[]).filter(v=>v&&typeof v==='object'&&known.has(v.restaurantId)).map(v=>({id:v.id||id(),restaurantId:v.restaurantId,name:String(v.name??''),group:String(v.group??''),price:optNum(v.price,Infinity),unit:Object.hasOwn(Rest.UNITS,v.unit)?v.unit:'goi',qty:optNum(v.qty,Infinity),selected:!!v.selected,note:String(v.note??'')}));
+ // So sánh dịch vụ: cùng quy tắc với sheet-schema (tiền ≥ 0 hoặc trống, đánh giá nguyên 1-5 hoặc trống, dòng mồ côi bị bỏ).
+ // `order` được giữ nguyên; thiếu hoặc sai thì lấy vị trí trong mảng + 1; sắp theo order (hòa giữ thứ tự mảng).
+ const ordered=(a,keep)=>(Array.isArray(a)?a:[]).map((v,i)=>[v,i]).filter(([v])=>v&&typeof v==='object').map(([v,i])=>({...keep(v),order:optNum(v.order,Infinity)===''?i+1:Number(v.order)})).sort((p,q)=>p.order-q.order);
+ x.serviceTypes=ordered(o.serviceTypes,v=>({id:v.id||id(),name:String(v.name??''),note:String(v.note??'')}));
+ const typeIds=new Set(x.serviceTypes.map(v=>v.id));
+ x.vendors=ordered(o.vendors,v=>({id:v.id||id(),typeId:String(v.typeId??''),name:String(v.name??''),address:String(v.address??''),phone:String(v.phone??''),link:String(v.link??''),total:optNum(v.total,Infinity),chosen:!!v.chosen,rating:(r=>r===''||!Number.isInteger(r)||r<1||r>5?'':r)(optNum(v.rating,5)),note:String(v.note??'')})).filter(v=>typeIds.has(v.typeId));
+ const vendorIds=new Set(x.vendors.map(v=>v.id));
+ x.vendorItems=ordered(o.vendorItems,v=>({id:v.id||id(),vendorId:String(v.vendorId??''),name:String(v.name??''),price:optNum(v.price,Infinity)})).filter(v=>vendorIds.has(v.vendorId));
  x.meta.tableSize=Math.max(1,Math.floor(num(x.meta.tableSize)||10));return x;
 }
 let localUnreadable=false;
@@ -207,7 +215,8 @@ const followerToast=()=>toast(`${FOLLOWER}. Hãy thao tác ở tab đó, hoặc 
 const backup=reason=>LocalBackups.add(localStorage,state,reason);
 const rowsDiffer=other=>{const a=SheetSchema.rowsFor(state),b=SheetSchema.rowsFor(other);return SheetSchema.names.some(name=>JSON.stringify(a[name])!==JSON.stringify(b[name]))};
 /* Sau mỗi lần gửi: dữ liệu web = bản Sheet vừa ghi + lệnh còn chờ gửi. */
-const onRemote=(next,notices,info)=>{if(info?.rejected)backup('Trước khi bỏ thay đổi bị Google Sheets từ chối');state=normalizeState(next);previousRows=SheetSchema.rowsFor(state);persist();render();if(notices.length)toast(notices.join(' '),true)};
+// info.rejected: số lệnh bị bỏ vì Google Sheets từ chối hoặc vì dòng cha đã bị xóa trên máy khác; cả hai đều lưu bản sao trước.
+const onRemote=(next,notices,info)=>{if(info?.rejected)backup('Trước khi bỏ thay đổi bị Google Sheets từ chối hoặc không còn dòng cha');state=normalizeState(next);previousRows=SheetSchema.rowsFor(state);persist();render();if(notices.length)toast(notices.join(' '),true)};
 const makeStore=()=>new SheetStore(setSyncStatus,()=>state,{onRemote});
 let sheetStore=makeStore();
 let previousRows=SheetSchema.rowsFor(state);
@@ -223,8 +232,8 @@ const update=(sync=true,{allowDelete=true,maxDeletes=MAX_DELETES_PER_ACTION}={})
  const rows=SheetSchema.rowsFor(state);let list=sync?SheetSchema.diffRows(previousRows,rows,{allowDelete}):[];previousRows=rows;
  if(list.length)localChangedSinceBoot=true;
  // Lưới an toàn: không thao tác nào trên giao diện xóa nhiều dòng một lúc; nếu có thì giữ nguyên Sheet.
- // Không đếm Checklist: sửa danh sách việc của một sự kiện có thể xóa nhiều dòng cùng lúc một cách hợp lệ.
- const blocked=list.filter(o=>o.type==='delete'&&o.tab!=='Checklist').length>maxDeletes;
+ // Không đếm Checklist và Chi tiết đơn vị: sửa danh sách việc của một sự kiện hay các dịch vụ con của một đơn vị có thể xóa nhiều dòng cùng lúc một cách hợp lệ.
+ const blocked=list.filter(o=>o.type==='delete'&&o.tab!=='Checklist'&&o.tab!=='Chi tiết đơn vị').length>maxDeletes;
  if(blocked)list=list.filter(o=>o.type!=='delete');
  persist();render();queueOps(list);
  if(blocked)toast('Không gửi lệnh xóa nhiều dòng cùng lúc lên Google Sheets; các dòng đó vẫn còn trên Sheet.',true);

@@ -19,9 +19,9 @@ const base=()=>({version:2,meta:{bride:'A',groom:'B',weddingDate:'2027-03-16',ve
 const empty=()=>({version:2,meta:{bride:'',groom:'',weddingDate:'',venue:'',tableSize:10,budgetTarget:''},schedule:[],todos:[],budget:[],guestGroups:[]});
 const netError=()=>Object.assign(new TypeError('Failed to fetch'),{transient:true});
 let srv,local,notices,remotes,infos;
-const NEW_TABS=['Bàn tiệc','Ràng buộc chỗ ngồi'];
+const NEW_TABS=['Bàn tiệc','Ràng buộc chỗ ngồi','Loại dịch vụ','Đơn vị cung cấp','Chi tiết đơn vị'];
 // Code.gs cũ chỉ trả 7 tab: bỏ hai tab mới khỏi matrices khi srv.oldCodeGs.
-const matricesOut=()=>{const m=schema.matrixFor(schema.stateFromRows(srv.rows,base()));if(srv.oldCodeGs)NEW_TABS.forEach(t=>delete m[t]);return m};
+const matricesOut=()=>{const m=schema.matrixFor(schema.stateFromRows(srv.rows,base()));if(srv.oldCodeGs)NEW_TABS.forEach(t=>delete m[t]);(srv.missingTabs||[]).forEach(t=>delete m[t]);return m};
 function serverPost({ops}){
   srv.bodies.push(ops);
   const fresh=ops.filter(op=>!srv.cache.has(op.opId));
@@ -217,7 +217,7 @@ test('14. chưa cấu hình URL: lưu lệnh trên máy, báo chưa triển khai
   assert.match(last()[0],/Chưa triển khai Apps Script/);assert.equal(queued().length,1);
 });
 
-const HOLD='Thay đổi về bàn tiệc hoặc nhà hàng chưa lưu được lên Google Sheets: cần dán Code.gs mới và triển khai Phiên bản mới.';
+const HOLD='Thay đổi về bàn tiệc, nhà hàng hoặc so sánh dịch vụ chưa lưu được lên Google Sheets: cần dán Code.gs mới và triển khai Phiên bản mới.';
 const tableOp=(id,opId='h'+id)=>({opId,type:'add',tab:'Bàn tiệc',id,row:[id,'B'+id,10,'chung','','',1]});
 const todoOp=(id,opId='k'+id)=>({opId,type:'add',tab:'Công việc',id,row:[id,'Mới '+id,'Khác','normal','','','open','','']});
 const seed=ops=>memory.set(OPS_KEY,JSON.stringify(ops));
@@ -282,4 +282,34 @@ test('23. chỉ còn lệnh bị giữ, Code.gs vẫn cũ: retryNow tải lại 
   srv.oldCodeGs=false;
   const t=timers.get(s.timer);timers.delete(s.timer);t.fn();await new Promise(r=>setTimeout(r,0));await new Promise(r=>setTimeout(r,0));
   assert.equal(srv.posts,1);assert.deepEqual(queued(),[]);
+});
+
+// ---- So sánh dịch vụ (3 cấp) ----
+const T3='Loại dịch vụ',V3='Đơn vị cung cấp',I3='Chi tiết đơn vị';
+const withTypes=()=>({...base(),serviceTypes:[{id:'t1',name:'Chụp ảnh',note:'',order:1}],vendors:[{id:'v1',typeId:'t1',name:'Studio',address:'',phone:'',link:'',total:'',chosen:false,rating:'',note:'',order:1}],vendorItems:[]});
+const vendorAdd=(id,typeId,opId='w'+id)=>({opId,type:'add',tab:V3,id,row:[id,typeId,'ĐV '+id,'','','','',false,'','',2]});
+const typeAdd=(id,opId='y'+id)=>({opId,type:'add',tab:T3,id,row:[id,'Dịch vụ '+id,'',2]});
+
+test('S1. Code.gs cũ (chưa có 3 tab dịch vụ): lệnh của 3 tab bị giữ trong hàng đợi, lệnh khác được gửi, báo đúng cho cả tab mới',async()=>{
+  const s=await setup({before:()=>{srv.oldCodeGs=true;seed([typeAdd('t9'),vendorAdd('v9','t9'),todoOp('t9','k9')])}});
+  assert.equal(s.heldCount(),2);assert.equal(s.sendableCount(),1);
+  await s.flush();
+  assert.deepEqual(srv.bodies[0].map(op=>op.tab),['Công việc']);assert.deepEqual(queued().map(op=>op.tab),[T3,V3]);
+  assert.deepEqual(last(),[HOLD,true]);assert.match(HOLD,/dịch vụ/);
+});
+
+test('S2. tab cha vắng trên Sheet (tiêu đề lạ) nhưng tab con có: lệnh thêm/đổi cha của dòng con được giữ, không bị từ chối rồi mất',async()=>{
+  const s=await setup({sheet:withTypes(),before:()=>{srv.missingTabs=[T3];seed([vendorAdd('v9','t1')])}});
+  assert.equal(s.heldCount(),1);await s.flush();assert.equal(srv.posts,0);assert.deepEqual(queued().map(op=>op.id),['v9']);
+  const del={opId:'d1',type:'delete',tab:V3,id:'v1'};seed([del]);assert.equal(s.heldCount(),0,'lệnh xóa không cần tab cha');
+});
+
+test('S3. dòng cha bị xóa trên máy khác (missing-parent): báo là bản sao đã được lưu trước khi bỏ, tính vào số lệnh bị bỏ để app lưu bản sao',async()=>{
+  const s=await setup({sheet:withTypes(),mine:withTypes()});
+  edit(s,st=>{st.vendors.push({id:'v9',typeId:'t1',name:'Mới',address:'',phone:'',link:'',total:'',chosen:false,rating:'',note:'',order:2})});
+  srv.rows[T3]=[];srv.rows[V3]=[];   // dịch vụ bị xóa trên máy khác
+  await s.flush();
+  assert.deepEqual(queued(),[]);
+  assert.match(remotes.at(-1).join(' '),/Đơn vị cung cấp.*đã bị xóa.*bản sao trong Cài đặt/);
+  assert.deepEqual(plain(infos.at(-1)),{rejected:1},'app dựa vào số này để lưu bản sao trước khi bỏ');
 });

@@ -10,7 +10,7 @@
   const TIMEOUT_MS = 45000, RETRY_DELAYS = [2000, 5000, 15000, 30000, 60000];
   const MAX_BATCH = 200, MAX_DELETES = 50, MAX_BODY = 500000, MAX_EXIT_BODY = 60000;   // MAX_DELETES: giới hạn của Code.gs
   const REDEPLOY = 'Cần triển khai lại Apps Script (dán Code.gs mới, chọn Phiên bản mới) để website ghi theo từng dòng.';
-  const HOLD = 'Thay đổi về bàn tiệc hoặc nhà hàng chưa lưu được lên Google Sheets: cần dán Code.gs mới và triển khai Phiên bản mới.';
+  const HOLD = 'Thay đổi về bàn tiệc, nhà hàng hoặc so sánh dịch vụ chưa lưu được lên Google Sheets: cần dán Code.gs mới và triển khai Phiên bản mới.';
   const endpoint = () => String(config.webAppUrl || '').trim();
   const pad = n => String(n).padStart(2, '0');
   const strip = ({sent, ...op}) => op;
@@ -67,7 +67,13 @@
     pendingCount() { return this.ops().length; }
     // Code.gs cũ chưa có tab mới thì lệnh của tab đó được giữ lại (không gửi, không bỏ) tới khi Sheet trả tab đó.
     // Chưa tải Sheet (remoteTabs = null) thì chưa giữ gì: lúc đó cũng chưa gửi được.
-    held(op) { return !!this.remoteTabs && !this.remoteTabs.has(op.tab); }
+    // Thêm/đổi cột cha của dòng con còn cần tab cha: tab cha vắng (Code.gs cũ, tiêu đề lạ) thì Code.gs sẽ từ chối và dữ liệu bị bỏ, nên giữ lại.
+    held(op) {
+      if (!this.remoteTabs) return false;
+      if (!this.remoteTabs.has(op.tab)) return true;
+      const parent = schema.parents[op.tab];
+      return !!parent && !this.remoteTabs.has(parent) && (op.type === 'add' || (op.type === 'update' && schema.dataColumns[op.tab][1] in op.fields));
+    }
     heldCount() { return this.ops().filter(op => this.held(op)).length; }
     sendableCount() { return this.pendingCount() - this.heldCount(); }
     // Không còn gì gửi được mà vẫn có lệnh bị giữ: báo lỗi để người dùng biết cần Code.gs mới.
@@ -177,9 +183,12 @@
             if (op && status === 'rejected') {
               rejected++;
               notices.push(`Một thay đổi ở tab ${op.tab} bị Google Sheets từ chối${error ? `: ${error}` : ''}. Dữ liệu trên máy đã được lưu thành bản sao trong Cài đặt.`);
-            } else if (op && (status === 'missing' || status === 'missing-parent'))
-              notices.push(status === 'missing' ? `Một dòng ở tab ${op.tab} đã bị xóa trên Google Sheets nên thay đổi được bỏ qua.`
-                : `Dòng cha của một dòng ở tab ${op.tab} đã bị xóa trên Google Sheets nên dòng đó không được thêm.`);
+            } else if (op && status === 'missing-parent') {
+              // Dữ liệu vừa nhập bị bỏ (dòng cha đã bị xóa trên máy khác): tính như lệnh bị từ chối để app lưu bản sao trước khi bỏ.
+              rejected++;
+              notices.push(`Dòng cha của một dòng ở tab ${op.tab} đã bị xóa trên Google Sheets nên dòng đó không được thêm. Dữ liệu trên máy đã được lưu thành bản sao trong Cài đặt.`);
+            } else if (op && status === 'missing')
+              notices.push(`Một dòng ở tab ${op.tab} đã bị xóa trên Google Sheets nên thay đổi được bỏ qua.`);
           }
           this.onRemote?.(this.view(), [...new Set(notices)], {rejected});
         }

@@ -8,7 +8,7 @@ const todo=(id,title,status='open')=>({id,title,category:'Khác',priority:'norma
 const event=(id,tasks=[])=>({id,date:'2027-03-16',start:'09:00',end:'',title:'Sự kiện '+id,kind:'',venue:'',owner:'',status:'planned',notes:'',major:false,tasks});
 const base=()=>({version:2,meta:{bride:'A',groom:'B',weddingDate:'2027-03-16',venue:'',tableSize:10,budgetTarget:''},
   schedule:[event('e1',[{id:'c1',title:'Đón khách',done:false}])],todos:[todo('t1','Việc 1'),todo('t2','Việc 2')],budget:[],
-  guestGroups:[{id:'g1',name:'Nhà trai',guests:[guest('p1','An'),guest('p2','Bình')]},{id:'g2',name:'Nhà gái',guests:[]}],tables:[],seatRules:[],restaurants:[],restaurantServices:[]});
+  guestGroups:[{id:'g1',name:'Nhà trai',guests:[guest('p1','An'),guest('p2','Bình')]},{id:'g2',name:'Nhà gái',guests:[]}],tables:[],seatRules:[],restaurants:[],restaurantServices:[],serviceTypes:[],vendors:[],vendorItems:[]});
 const strip=ops=>ops.map(({opId,...op})=>op);
 const diff=(a,b,opts)=>diffRows(rowsFor(a),rowsFor(b),opts);
 

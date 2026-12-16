@@ -16,13 +16,16 @@
     'Bàn tiệc': ['ID', 'Mã bàn', 'Sức chứa', 'Phía', 'Vị trí', 'Ghi chú', 'Thứ tự'],
     'Ràng buộc chỗ ngồi': ['ID', 'Khách A', 'Khách B', 'Loại'],
     'Nhà hàng': ['ID', 'Phía', 'Tên nhà hàng', 'Địa chỉ', 'Người liên hệ', 'Số điện thoại', 'Sảnh', 'Số bàn dự kiến', 'VAT (%)', 'Đã chốt', 'Ghi chú', 'Thứ tự'],
-    'Dịch vụ nhà hàng': ['ID', 'ID nhà hàng', 'Tên dịch vụ', 'Nhóm', 'Đơn giá (VND)', 'Đơn vị', 'Số lượng', 'Đã chọn', 'Ghi chú', 'Thứ tự']
+    'Dịch vụ nhà hàng': ['ID', 'ID nhà hàng', 'Tên dịch vụ', 'Nhóm', 'Đơn giá (VND)', 'Đơn vị', 'Số lượng', 'Đã chọn', 'Ghi chú', 'Thứ tự'],
+    'Loại dịch vụ': ['ID', 'Tên dịch vụ', 'Ghi chú', 'Thứ tự'],
+    'Đơn vị cung cấp': ['ID', 'ID dịch vụ', 'Tên đơn vị', 'Địa chỉ', 'Số điện thoại', 'Link', 'Tổng tiền (VND)', 'Dự kiến chọn', 'Đánh giá', 'Ghi chú', 'Thứ tự'],
+    'Chi tiết đơn vị': ['ID', 'ID đơn vị', 'Dịch vụ con', 'Giá tiền (VND)', 'Thứ tự']
   };
   const names = Object.keys(dataColumns);
   // Tab có thể chưa có trên Sheet cũ: thiếu thì coi như rỗng (không báo "Thiếu tab").
-  const optionalTabs = ['Bàn tiệc', 'Ràng buộc chỗ ngồi', 'Nhà hàng', 'Dịch vụ nhà hàng'];
-  // Tab con → tab cha (cột 1 của tab con là ID dòng ở tab cha).
-  const parents = {'Checklist': 'Lịch trình', 'Khách mời': 'Nhóm khách', 'Dịch vụ nhà hàng': 'Nhà hàng'};
+  const optionalTabs = ['Bàn tiệc', 'Ràng buộc chỗ ngồi', 'Nhà hàng', 'Dịch vụ nhà hàng', 'Loại dịch vụ', 'Đơn vị cung cấp', 'Chi tiết đơn vị'];
+  // Tab con → tab cha (cột 1 của tab con là ID dòng ở tab cha). Có thể nhiều cấp: Chi tiết đơn vị → Đơn vị cung cấp → Loại dịch vụ.
+  const parents = {'Checklist': 'Lịch trình', 'Khách mời': 'Nhóm khách', 'Dịch vụ nhà hàng': 'Nhà hàng', 'Đơn vị cung cấp': 'Loại dịch vụ', 'Chi tiết đơn vị': 'Đơn vị cung cấp'};
   const columns = Object.fromEntries(names.map(name => [name, ['STT', ...dataColumns[name]]]));
   const str = value => value == null ? '' : String(value);
   // Ô ngày do Google Sheets tự đổi kiểu có thể về dạng ISO ('2027-03-15T17:00:00.000Z'); đưa về YYYY-MM-DD theo giờ máy.
@@ -50,7 +53,11 @@
     'Bàn tiệc': (state.tables || []).map((t, i) => [cell(t.id), cell(t.code), cell(t.capacity), cell(t.side), cell(t.location), cell(t.note), i + 1]),
     'Ràng buộc chỗ ngồi': (state.seatRules || []).map(r => [cell(r.id), cell(r.a), cell(r.b), cell(r.kind)]),
     'Nhà hàng': (state.restaurants || []).map((r, i) => [cell(r.id), cell(r.side), cell(r.name), cell(r.address), cell(r.contact), cell(r.phone), cell(r.hall), cell(r.tables), cell(r.vat), !!r.chosen, cell(r.note), i + 1]),
-    'Dịch vụ nhà hàng': (state.restaurantServices || []).map((x, i) => [cell(x.id), cell(x.restaurantId), cell(x.name), cell(x.group), cell(x.price), cell(x.unit), cell(x.qty), !!x.selected, cell(x.note), i + 1])
+    'Dịch vụ nhà hàng': (state.restaurantServices || []).map((x, i) => [cell(x.id), cell(x.restaurantId), cell(x.name), cell(x.group), cell(x.price), cell(x.unit), cell(x.qty), !!x.selected, cell(x.note), i + 1]),
+    // So sánh dịch vụ: Thứ tự lưu trong state (không đánh lại theo vị trí) để xóa một dòng không kéo theo lệnh sửa các dòng khác.
+    'Loại dịch vụ': (state.serviceTypes || []).map(x => [cell(x.id), cell(x.name), cell(x.note), cell(x.order)]),
+    'Đơn vị cung cấp': (state.vendors || []).map(x => [cell(x.id), cell(x.typeId), cell(x.name), cell(x.address), cell(x.phone), cell(x.link), cell(x.total), !!x.chosen, cell(x.rating), cell(x.note), cell(x.order)]),
+    'Chi tiết đơn vị': (state.vendorItems || []).map(x => [cell(x.id), cell(x.vendorId), cell(x.name), cell(x.price), cell(x.order)])
   });
   const matrixFor = state => Object.fromEntries(names.map(name => [name, [columns[name], ...rowsFor(state)[name].map((row, index) => [index + 1, ...row])]]));
   function parse(matrices, fallback) {
@@ -92,7 +99,15 @@
     });
     const known = new Set(restaurants.map(r => r.id));
     const restaurantServices = body('Dịch vụ nhà hàng').map((r, i) => ({id:str(r[0]), restaurantId:str(r[1]), name:str(r[2]), group:str(r[3]), price:blankOr(r[4], n => n >= 0), unit:units.includes(str(r[5]).trim()) ? str(r[5]).trim() : 'goi', qty:blankOr(r[6], n => n >= 0), selected:bool(r[7]), note:str(r[8]), order:number(r[9]) || i + 1})).filter(x => known.has(x.restaurantId)).sort((a, b) => a.order - b.order).map(({order, ...x}) => x);
-    return {version:2, meta, schedule, todos, budget, guestGroups, tables, seatRules, restaurants, restaurantServices};
+    // So sánh dịch vụ: Thứ tự trống/sai lấy vị trí dòng + 1, sắp theo Thứ tự (hòa giữ thứ tự dòng); dòng mồ côi bị bỏ khi hiển thị (không xóa trên Sheet).
+    const ordered = (list) => list.sort((a, b) => a.order - b.order);
+    const orderOf = (v, i) => blankOr(v, n => n >= 0) === '' ? i + 1 : Number(v);
+    const serviceTypes = ordered(body('Loại dịch vụ').map((r, i) => ({id:str(r[0]), name:str(r[1]), note:str(r[2]), order:orderOf(r[3], i)})));
+    const typeIds = new Set(serviceTypes.map(t => t.id));
+    const vendors = ordered(body('Đơn vị cung cấp').map((r, i) => ({id:str(r[0]), typeId:str(r[1]), name:str(r[2]), address:str(r[3]), phone:str(r[4]), link:str(r[5]), total:blankOr(r[6], n => n >= 0), chosen:bool(r[7]), rating:blankOr(r[8], n => Number.isInteger(n) && n >= 1 && n <= 5), note:str(r[9]), order:orderOf(r[10], i)})).filter(x => typeIds.has(x.typeId)));
+    const vendorIds = new Set(vendors.map(x => x.id));
+    const vendorItems = ordered(body('Chi tiết đơn vị').map((r, i) => ({id:str(r[0]), vendorId:str(r[1]), name:str(r[2]), price:blankOr(r[3], n => n >= 0), order:orderOf(r[4], i)})).filter(x => vendorIds.has(x.vendorId)));
+    return {version:2, meta, schedule, todos, budget, guestGroups, tables, seatRules, restaurants, restaurantServices, serviceTypes, vendors, vendorItems};
   }
   // ---- Lệnh theo ID: mỗi dòng có ID ở cột 0 (tab Cài đặt: cột Khóa); tab con có ID dòng cha ở cột 1. ----
   // {opId, type:'add', tab, id, row} | {opId, type:'update', tab, id, fields:{tên cột: giá trị}} | {opId, type:'delete', tab, id}
@@ -136,24 +151,40 @@
       for (let i = out.length - 1; i >= 0; i--) if (out[i].tab === op.tab && out[i].id === op.id) { index = i; break; }
       const prev = index < 0 ? null : out[index];
       if (!prev || prev.sent || op.type === 'add' || prev.type === 'delete') { out.push({...op}); continue; }
+      const changesParent = op.type === 'update' && !!parents[op.tab] && dataColumns[op.tab][1] in op.fields;
       if (op.type === 'update' && prev.type === 'add') {
         const row = [...prev.row];
         for (const [column, value] of Object.entries(op.fields)) { const at = dataColumns[op.tab].indexOf(column); if (at > 0) row[at] = value; }
-        // Đổi dòng cha: dòng cha mới có thể vừa được thêm sau, nên lệnh thêm dòng con phải đứng sau nó.
-        if (parents[op.tab] && dataColumns[op.tab][1] in op.fields) { out.splice(index, 1); out.push({...prev, row}); }
-        else out[index] = {...prev, row};
-      } else if (op.type === 'update') out[index] = {...prev, fields: {...prev.fields, ...op.fields}};
-      else if (prev.type === 'add') {                              // thêm rồi xóa khi chưa gửi: bỏ cả hai
-        out.splice(index, 1);
-        // Dòng con thêm vào dòng cha này (chưa gửi) cũng bỏ, kèm các lệnh sửa chưa gửi của chúng.
-        const child = children[op.tab];
-        if (child) {
-          const gone = new Set(out.filter(x => x.tab === child && x.type === 'add' && !x.sent && str(x.row[1]) === op.id).map(x => x.id));
-          for (let i = out.length - 1; i >= 0; i--) if (out[i].tab === child && gone.has(out[i].id) && !out[i].sent) out.splice(i, 1);
-        }
+        // Đổi dòng cha: dòng cha mới có thể vừa được thêm sau, nên lệnh thêm dòng này phải đứng sau nó,
+        // và các lệnh chưa gửi của dòng con, dòng cháu của nó phải dời theo (giữ thứ tự), nếu không chúng tới Sheet trước dòng cha.
+        if (changesParent) {
+          const moved = new Set([prev, ...subtree(out, op.tab, op.id)]);
+          const block = out.filter(x => moved.has(x));
+          for (let i = out.length - 1; i >= 0; i--) if (moved.has(out[i])) out.splice(i, 1);
+          out.push(...block.map(x => x === prev ? {...prev, row} : x));
+        } else out[index] = {...prev, row};
+      } else if (op.type === 'update') {
+        // Đổi dòng cha của dòng đã có: không gộp vào lệnh sửa trước (nó đứng trước lệnh thêm dòng cha mới nên bị từ chối missing-parent).
+        if (changesParent) out.push({...op});
+        else out[index] = {...prev, fields: {...prev.fields, ...op.fields}};
+      } else if (prev.type === 'add') {                              // thêm rồi xóa khi chưa gửi: bỏ cả hai
+        const gone = new Set([prev, ...subtree(out, op.tab, op.id)]);
+        // Dòng con, dòng cháu thêm vào dòng này (chưa gửi) cũng bỏ, kèm các lệnh sửa chưa gửi của chúng.
+        for (let i = out.length - 1; i >= 0; i--) if (gone.has(out[i])) out.splice(i, 1);
       } else { out.splice(index, 1); out.push({...op}); }          // sửa rồi xóa: chỉ còn lệnh xóa
     }
     return out;
+  }
+  // Mọi lệnh chưa gửi của con, cháu... (nhiều cấp) của dòng (tab, id) mà lệnh thêm cũng chưa gửi, theo thứ tự trong hàng đợi.
+  function subtree(out, tab, id) {
+    const result = new Set();
+    let keys = new Set([id]);
+    for (let child = children[tab]; child && keys.size; child = children[child]) {
+      const own = new Set(out.filter(x => x.tab === child && x.type === 'add' && !x.sent && keys.has(str(x.row[1]))).map(x => x.id));
+      for (const x of out) if (x.tab === child && own.has(x.id) && !x.sent) result.add(x);
+      keys = own;
+    }
+    return result;
   }
   // Áp lệnh lên bản sao `rows`, theo đúng quy tắc của Code.gs. Trả {rows, results:[{opId,status}]}.
   function applyOps(rows, ops) {
@@ -172,8 +203,12 @@
         for (const [column, value] of Object.entries(op.fields)) { const index = dataColumns[op.tab].indexOf(column); if (index > 0) out[op.tab][at][index] = value; }
       } else if (op.type === 'delete') {
         if (at >= 0) out[op.tab].splice(at, 1);
-        const child = children[op.tab];
-        if (child) out[child] = out[child].filter(row => str(row[1]) !== op.id);
+        // Xóa dây chuyền nhiều cấp: cháu theo con, con theo cha.
+        for (let tab = op.tab, ids = new Set([op.id]); children[tab]; tab = children[tab]) {
+          const child = children[tab], gone = new Set(out[child].filter(row => ids.has(str(row[1]))).map(row => str(row[0])));
+          out[child] = out[child].filter(row => !ids.has(str(row[1])));
+          ids = gone;
+        }
       }
       return {opId: op.opId, status: 'ok'};
     });

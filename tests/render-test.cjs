@@ -743,5 +743,33 @@ const draftOf=(b,d)=>JSON.stringify({base:{restaurants:b[0],restaurantServices:b
     const s=base();s.guestGroups=[{id:'g1',name:'Nhà trai',guests:[]}];const a=boot(s);a.click('tab',{key:'guests'});
     assert.doesNotMatch(a.html(),/seat-panel/);a.click('guest-mode',{mode:'tables'});assert.match(a.html(),/<div class="panel seat-panel">/);
   }
+  // So sánh dịch vụ: normalizeState làm sạch 3 mảng mới (order thiếu → vị trí+1, sắp theo order, dòng mồ côi bị bỏ), JSON cũ không có 3 mảng vẫn nhập được
+  {
+    const s=base();s.todos=[mkTodo('t1','Việc')];
+    s.serviceTypes=[{id:'a',name:'Ảnh'},{id:'b',name:'Hoa',order:0.5},{name:'Không ID',order:9}];
+    s.vendors=[{id:'x1',typeId:'a',name:'N1',total:'-1',rating:9,chosen:1,order:2},{id:'x2',typeId:'a',name:'N2',total:'3000000',rating:'4',phone:'0901',link:'https://a.vn'},{id:'x3',typeId:'zzz',name:'Mồ côi'},null];
+    s.vendorItems=[{id:'y1',vendorId:'x1',name:'M1',price:'abc'},{id:'y2',vendorId:'x3',name:'Mồ côi cháu'},{id:'y3',vendorId:'x2',name:'M3',price:0,order:1}];
+    const a=boot(s);a.click('complete-todo',{id:'t1'});const saved=JSON.parse(a.store['wedding-planner-local-v1']);
+    assert.deepEqual(saved.serviceTypes.map(x=>[x.name,x.order]),[['Hoa',0.5],['Ảnh',1],['Không ID',9]]);assert.ok(saved.serviceTypes.every(x=>x.id&&typeof x.note==='string'));
+    assert.deepEqual(saved.vendors.map(x=>[x.id,x.total,x.rating,x.chosen,x.order]),[['x1','','',true,2],['x2',3000000,4,false,2]]);
+    assert.equal(saved.vendors[1].phone+saved.vendors[1].link,'0901https://a.vn');
+    assert.deepEqual(saved.vendorItems.map(x=>[x.id,x.price,x.order]),[['y1','',1],['y3',0,1]]);
+    const old=base();old.todos=[mkTodo('t1','Việc')];const b=boot(old);b.click('complete-todo',{id:'t1'});
+    const got=JSON.parse(b.store['wedding-planner-local-v1']);assert.deepEqual([got.serviceTypes,got.vendors,got.vendorItems],[[],[],[]]);
+  }
+  // Sheet không nhận thay đổi vì dòng cha đã bị xóa (missing-parent): lưu bản sao trước khi bỏ, lý do đúng cho cả hai trường hợp
+  {
+    const s=base();s.todos=[mkTodo('t1','Việc')];s.serviceTypes=[{id:'a',name:'Ảnh',note:'',order:1}];
+    const sheetOnly=structuredClone(s);
+    const srv=server(sheetOnly);const a=boot(s,{},{webAppUrl:FAKE,fetch:srv.fetch});await tick();runTimers(a);
+    srv.rows['Loại dịch vụ']=[];   // dịch vụ bị xóa trên máy khác
+    const toasts=[];let shown='';Object.defineProperty(a.win.document.querySelector('#toast-root'),'innerHTML',{get:()=>shown,set:v=>{shown=v;toasts.push(v)}});
+    a.win.SheetStore.append(a.win.localStorage,[{opId:'op-missing-parent',type:'add',tab:'Đơn vị cung cấp',id:'v9',row:['v9','a','Mới','','','','',false,'','',1]}]);
+    a.click('complete-todo',{id:'t1'});await tick(30);
+    assert.deepEqual(ops(a),[],'lệnh bị bỏ khỏi hàng đợi');assert.ok(!srv.rows['Đơn vị cung cấp'].some(r=>r[0]==='v9'));
+    assert.ok(toasts.some(t=>/bản sao trong Cài đặt/.test(t)&&/Đơn vị cung cấp/.test(t)),toasts.join(' | '));
+    const backups=JSON.parse(a.store['wedding-planner-backups-v1']||'[]');
+    assert.ok(backups.length>=1,'có bản sao trước khi bỏ');assert.match(backups[0].reason,/từ chối/);assert.match(backups[0].reason,/dòng cha/);
+  }
   console.log('PASS: dựng giao diện ngày cưới trống, ngân sách, khách mời, nút hoàn thành To-do, nhớ tab khi tải lại, nhiều tab, bản sao trên máy, cảnh báo rời trang, đồng bộ theo lệnh ID');
 })().catch(err=>{console.error(err);process.exit(1)});
