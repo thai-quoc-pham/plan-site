@@ -468,8 +468,13 @@ a { color: var(--blue-ink); }
   .save-caption { display: none; }
   .mobile-sync-status { display: block; }
 }
-/* Thanh điều hướng 6 mục (có "So sánh dịch vụ") cần ~1320px: dưới mức đó chuyển xuống thanh đáy để header không tràn ngang. */
-@media (max-width: 1320px) {
+/* Từ 1221px: 6 mục điều hướng chỉ vừa khi hai nút Sửa tên và Cài đặt thu về biểu tượng (vẫn có aria-label và title). */
+@media (min-width: 1221px) {
+  .quick-profile .quick-profile-copy { display: none; }
+  .save-caption { max-width: 190px; }
+}
+/* Dưới 1221px: thanh điều hướng chuyển xuống đáy để header không tràn ngang. */
+@media (max-width: 1220px) {
   .shell { padding-bottom: 96px; }
   .nav { display: none; }
   .save-caption { display: none; }
