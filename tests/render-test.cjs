@@ -6,7 +6,7 @@ function boot(saved,extra={},opts={}){
   const els={},handlers={},winHandlers={},writes=[];
   const mk=()=>({innerHTML:'',textContent:'',inert:false,dataset:{},style:{},classList:{add(){},remove(){},toggle(){}},addEventListener(){},append(){},remove(){},setAttribute(){},focus(){},closest(){return null},matches(){return false},querySelector(){return null},querySelectorAll(){return[]}});
   const store={...(saved?{'wedding-planner-local-v1':JSON.stringify(saved)}:{}),...extra};
-  const ls={getItem:k=>store[k]??null,setItem:(k,v)=>{writes.push(k);store[k]=v},removeItem:k=>{delete store[k]}};
+  const ls={getItem:k=>store[k]??null,setItem:(k,v)=>{writes.push(k);store[k]=v},removeItem:k=>{delete store[k]},get length(){return Object.keys(store).length},key:i=>Object.keys(store)[i]??null};
   const win={SHEET_CONFIG:{webAppUrl:''},localStorage:ls,addEventListener:(t,f)=>{(winHandlers[t]??=[]).push(f)},location:{hash:'',pathname:'/',search:''},history:{replaceState(){}},confirm:()=>true,prompt:()=>null,scrollTo(){}};
   const doc={querySelector:s=>els[s]??=mk(),querySelectorAll:()=>[],addEventListener:(t,f)=>{(handlers[t]??=[]).push(f)},createElement:()=>mk(),head:mk(),body:mk(),documentElement:mk()};
   Object.assign(win,{window:win,document:doc,localStorage:ls,location:win.location,history:win.history,console,Intl,Date,JSON,Math,crypto:require('node:crypto').webcrypto,setTimeout:()=>0,clearTimeout(){},Object,Array,String,Number,Map,Set,Error,Promise,URL,Blob:class{},CSS:{escape:s=>s},FormData:opts.FormData||class{},TextEncoder,TextDecoder,navigator:opts.navigator||{},...(opts.fetch?{fetch:opts.fetch}:{}),requestAnimationFrame:f=>f()});
@@ -148,7 +148,9 @@ assert.match(app.html(),/nav-btn active" data-action="tab" data-key="schedule"/)
 // 6) Đồng bộ theo lệnh ID: nhiều tab, bản sao trên máy, cảnh báo khi rời trang, máy trống không làm trống Sheet
 const Schema=require('../sheet-schema.js');
 const KEY='wedding-planner-local-v1',OKEY='wedding-planner-sheet-ops-v1',QKEY='wedding-planner-sheet-pending-v1',FAKE='https://script.google.com/macros/s/TEST/exec';
-const ops=app=>JSON.parse(app.store[OKEY]??'[]');
+const INBOX='wedding-planner-sheet-inbox-v1:';
+// Lệnh chờ = hàng đợi + thư của tab không giữ việc đồng bộ
+const ops=app=>[OKEY,...Object.keys(app.store).filter(k=>k.startsWith(INBOX)).sort()].flatMap(k=>JSON.parse(app.store[k]??'[]'));
 const mkTodo=(id,title,status='open')=>({id,title,category:'Khác',priority:'normal',due:'',assignee:'',status,notes:'',origin:''});
 const t9=base();t9.todos=[mkTodo('t9','Việc từ tab khác')];
 const tst2=base();tst2.todos=[mkTodo('t1','Việc một')];
@@ -178,6 +180,11 @@ assert.match(app.html(),/Việc từ tab khác/);
 assert.ok(!app.writes.slice(before).includes(KEY),'nhận state từ tab khác không được ghi lại vào localStorage');
 assert.deepEqual(ops(app),[],'không sinh lệnh từ dữ liệu của tab khác');
 app.store[KEY]=JSON.stringify(base());app.fire('storage',{key:KEY,newValue:app.store[KEY]});assert.deepEqual(ops(app),[]);
+{ // thư của tab khác: tab đồng bộ gộp vào hàng đợi; bị xóa (newValue null) thì không làm gì
+  const a=boot(base(),{},{webAppUrl:''}),key=INBOX+'000000000000001:khac0000:00000001',op={opId:'mail-1',type:'update',tab:'Công việc',id:'t1',fields:{'Công việc':'Từ tab khác'}};
+  a.store[key]=JSON.stringify([op]);a.fire('storage',{key,newValue:a.store[key]});
+  assert.deepEqual(JSON.parse(a.store[OKEY]),[op]);assert.equal(a.store[key],undefined);
+}
 app.fire('storage',{key:'khac',newValue:'{}'});app.fire('storage',{key:KEY,newValue:'không phải JSON'});
 
 // Mỗi thao tác chỉ sinh lệnh cho đúng dòng đó

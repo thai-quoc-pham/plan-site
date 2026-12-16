@@ -9,7 +9,7 @@ const URL_='https://script.google.com/macros/s/test/exec';
 const memory=new Map(),timers=new Map(),fetches=[];
 let timerId=0;
 const root={SheetSchema:schema,WeddingTabData:require('../tab-data.js'),SHEET_CONFIG:{webAppUrl:URL_},navigator:{onLine:true},
-  localStorage:{getItem:key=>memory.get(key)??null,setItem:(key,value)=>memory.set(key,value),removeItem:key=>memory.delete(key)},
+  localStorage:{getItem:key=>memory.get(key)??null,setItem:(key,value)=>memory.set(key,value),removeItem:key=>memory.delete(key),get length(){return memory.size},key:i=>[...memory.keys()][i]??null},
   setTimeout:(fn,ms)=>{timers.set(++timerId,{fn,ms});return timerId},clearTimeout:id=>{timers.delete(id)},
   fetch:async(url,options)=>{fetches.push({url,options});return {ok:true,status:200,json:async()=>({ok:true})}}};
 vm.runInNewContext(fs.readFileSync('sheet-sync.js','utf8'),{window:root});
@@ -187,7 +187,7 @@ test('13. hàng đợi bản cũ: chuyển tab có baseline thành lệnh thêm/
   const mine=JSON.parse(JSON.stringify(sheet));mine.todos=[todo('t9','Thêm khi chưa gửi')];mine.guestGroups[0].name='Đổi tên';
   const s=await setup({sheet,mine,before:()=>memory.set(OLD_KEY,JSON.stringify({pending:['Công việc','Nhóm khách','Ngân sách'],baseline,revisions:{}}))});
   assert.equal(memory.has(OLD_KEY),false);
-  assert.deepEqual(queued().map(op=>op.type+':'+op.id),['add:t9','update:g1']);
+  assert.deepEqual([...s.ops()].map(op=>op.type+':'+op.id),['add:t9','update:g1']);
   assert.match(root.SheetStore.migrationNotice,/xóa/);root.SheetStore.migrationNotice=null;
   await s.flush();assert.deepEqual(srv.rows['Công việc'].map(r=>r[0]),['t1','t2','t3','t9']);assert.equal(srv.rows['Nhóm khách'][0][1],'Đổi tên');
 });

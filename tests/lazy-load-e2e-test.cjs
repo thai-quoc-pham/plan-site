@@ -57,7 +57,7 @@ const byId = rows => Object.fromEntries(Object.entries(rows).map(([t, list]) => 
 const memory = new Map(), timers = new Map();
 let timerId = 0;
 const root = {SheetSchema: schema, WeddingTabData: TabData, SHEET_CONFIG: {webAppUrl: 'https://script.google.com/macros/s/test/exec'}, navigator: {onLine: true},
-  localStorage: {getItem: k => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v), removeItem: k => memory.delete(k)},
+  localStorage: {getItem: k => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v), removeItem: k => memory.delete(k), get length() { return memory.size }, key: i => [...memory.keys()][i] ?? null},
   setTimeout: fn => { timers.set(++timerId, fn); return timerId }, clearTimeout: id => { timers.delete(id) },
   fetch: async () => { throw Error('không được gọi mạng thật') }};
 vm.runInNewContext(fs.readFileSync('sheet-sync.js', 'utf8'), {window: root});

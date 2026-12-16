@@ -1,12 +1,12 @@
 /* Đồng bộ ẩn danh qua Google Apps Script Web App chạy bằng quyền chủ Sheet.
- * Sheet là nguồn chuẩn. Mỗi thao tác trên web thành lệnh thêm/sửa/xóa theo ID, xếp trong hàng đợi (localStorage, dùng
- * chung giữa các tab) rồi gửi lần lượt. Dữ liệu hiển thị = bản Sheet vừa tải + các lệnh chưa gửi. Không có đường nào
+ * Sheet là nguồn chuẩn. Mỗi thao tác trên web thành lệnh thêm/sửa/xóa theo ID, xếp trong hàng đợi (localStorage) rồi gửi
+ * lần lượt. Chỉ tab đồng bộ ghi hàng đợi; tab khác bỏ lệnh vào "hộp thư", mỗi lần thêm một khóa riêng, nên không tab nào ghi đè lệnh của tab nào. Dữ liệu hiển thị = bản Sheet vừa tải + các lệnh chưa gửi. Không có đường nào
  * gửi cả tab: dữ liệu trên máy trống hay sai cũng không làm trống Sheet. */
 (function (root) {
   'use strict';
   const schema = root.SheetSchema;
   const config = root.SHEET_CONFIG;
-  const OPS_KEY = 'wedding-planner-sheet-ops-v1', OLD_KEY = 'wedding-planner-sheet-pending-v1';
+  const OPS_KEY = 'wedding-planner-sheet-ops-v1', OLD_KEY = 'wedding-planner-sheet-pending-v1', INBOX_PREFIX = 'wedding-planner-sheet-inbox-v1:';
   const TIMEOUT_MS = 45000, RETRY_DELAYS = [2000, 5000, 15000, 30000, 60000];
   const MAX_BATCH = 200, MAX_DELETES = 50, MAX_BODY = 500000, MAX_EXIT_BODY = 60000;   // MAX_DELETES: giới hạn của Code.gs
   const REDEPLOY = 'Cần triển khai lại Apps Script (dán Code.gs mới, chọn Phiên bản mới) để website ghi theo từng dòng.';
@@ -24,18 +24,33 @@
     // Code.gs cũ không hiểu {ops} và báo "Tên tab không hợp lệ."
     return Error(/Tên tab không hợp lệ/.test(message) ? `${message} ${REDEPLOY}` : message);
   };
-  const readOps = storage => {
-    try { const list = JSON.parse(storage?.getItem(OPS_KEY) || '[]'); return Array.isArray(list) ? list.filter(op => op && op.opId && op.tab && op.id) : []; }
+  const FULL = 'Không lưu được thay đổi chờ gửi: bộ nhớ trình duyệt đã đầy.';
+  const readList = (storage, key) => {
+    try { const list = JSON.parse(storage?.getItem(key) || '[]'); return Array.isArray(list) ? list.filter(op => op && op.opId && op.tab && op.id) : []; }
     catch { return []; }
   };
+  const readOps = storage => readList(storage, OPS_KEY);
   const writeOps = (storage, list) => { try { storage?.setItem(OPS_KEY, JSON.stringify(list)); return true; } catch { return false; } };
 
+  // Khóa thư: <thời điểm>:<mã tab>:<số thứ tự>, đệm số 0 để xếp theo chữ là xếp theo thứ tự thêm. Đồng hồ máy lùi thì tab này vẫn không lùi.
+  const tabId = Math.random().toString(36).slice(2, 10).padEnd(8, '0');
+  let stamp = 0, serial = 0;
+  const inboxKey = () => { stamp = Math.max(stamp, Date.now()); return `${INBOX_PREFIX}${String(stamp).padStart(15, '0')}:${tabId}:${String(++serial).padStart(8, '0')}`; };
+  const inboxKeys = storage => {
+    const keys = [];
+    try { for (let i = 0; i < storage.length; i++) { const key = storage.key(i); if (key?.startsWith(INBOX_PREFIX)) keys.push(key); } } catch {}
+    return keys.sort();
+  };
+  // Lệnh trong các thư, bỏ lệnh đã có trong hàng đợi (trình duyệt tắt sau khi gộp mà chưa kịp xóa thư).
+  const inboxOps = (storage, keys, queue) => { const have = new Set(queue.map(op => op.opId)); return keys.flatMap(key => readList(storage, key)).filter(op => !have.has(op.opId)); };
+
   class SheetStore {
-    // Thêm lệnh vào hàng đợi chung (gộp lệnh chưa gửi của cùng một dòng). Tab phụ cũng gọi hàm này.
+    // Thêm lệnh từ tab không giữ việc đồng bộ: một lần ghi khóa mới, không đọc gì trước nên không đè được lệnh của tab khác.
     static append(storage, ops) {
       if (!ops.length) return true;
-      return writeOps(storage, schema.compactOps(readOps(storage).concat(ops)));
+      try { storage?.setItem(inboxKey(), JSON.stringify(ops)); return true; } catch { return false; }
     }
+    static isInboxKey(key) { return !!key && key.startsWith(INBOX_PREFIX); }
     constructor(onStatus, getState, options = {}) {
       this.onStatus = onStatus; this.getState = getState; this.onRemote = options.onRemote;
       this.storage = root.localStorage;
@@ -70,7 +85,20 @@
       } catch {}
       try { this.storage?.removeItem?.(OLD_KEY); } catch {}
     }
-    ops() { return readOps(this.storage); }
+    // Mọi lệnh chưa xong: hàng đợi + thư chưa gộp. Chỉ đọc, tab nào gọi cũng được.
+    ops() {
+      const keys = inboxKeys(this.storage), queue = readOps(this.storage);
+      return keys.length ? schema.compactOps(queue.concat(inboxOps(this.storage, keys, queue))) : queue;
+    }
+    // Chỉ tab đồng bộ gọi: gộp thư (rồi tới `extra`) vào hàng đợi, ghi xong mới xóa đúng các thư đã đọc. Ghi lỗi thì giữ nguyên thư.
+    collect(extra = []) {
+      const keys = inboxKeys(this.storage);
+      if (!keys.length && !extra.length) return true;
+      const queue = readOps(this.storage);
+      if (!writeOps(this.storage, schema.compactOps(queue.concat(inboxOps(this.storage, keys, queue), extra)))) return false;
+      for (const key of keys) try { this.storage.removeItem(key); } catch {}
+      return true;
+    }
     pendingCount() { return this.ops().length; }
     // Code.gs cũ chưa có tab mới thì lệnh của tab đó được giữ lại (không gửi, không bỏ) tới khi Sheet trả tab đó.
     // Chỉ dựa vào tab "vắng trên Sheet" (absent): tab chưa tải thì chưa biết, không giữ (deferred: tải rồi mới gửi).
@@ -199,13 +227,15 @@
     whenIdle() { return new Promise(resolve => this.idleWaiters.push(resolve)); }
     enqueue(ops) {
       if (!ops.length) return true;
-      const saved = SheetStore.append(this.storage, ops);
-      if (!saved) this.status('Không lưu được thay đổi chờ gửi: bộ nhớ trình duyệt đã đầy.', true);
+      const saved = this.collect(ops);
+      if (!saved) this.status(FULL, true);
       this.kick();
       return saved;
     }
     // Có lệnh mới trong hàng đợi (của tab này hoặc tab khác): hẹn gửi.
     kick() {
+      // Đang chờ tải Sheet lần đầu thì để yên thư: tab đồng bộ trước vừa đóng, lần ghi cuối của nó có thể chưa hiện ở tab này.
+      if (this.connected || !this.configured()) this.collect();
       if (!this.pendingCount()) return;
       if (!this.configured()) { this.status('Chỉ lưu trên máy · Chưa triển khai Apps Script', true); return; }
       if (!this.connected) { this.status('Đang chờ tải Google Sheets…'); return; }
@@ -218,12 +248,13 @@
     }
     // Bấm "Thử đồng bộ lại", có mạng lại hay mở lại tab: nếu chỉ còn lệnh bị giữ thì tải lại Sheet trước (xem flush).
     retryNow() { this.failures = 0; this.retryIn = null; return this.flush(true); }
-    discardPending() { writeOps(this.storage, []); this.status(this.connected ? '✓ Đã bỏ các thay đổi chưa gửi' : 'Đã bỏ các thay đổi chưa gửi'); }
+    discardPending() { for (const key of inboxKeys(this.storage)) try { this.storage.removeItem(key); } catch {} writeOps(this.storage, []); this.status(this.connected ? '✓ Đã bỏ các thay đổi chưa gửi' : 'Đã bỏ các thay đổi chưa gửi'); }
     // Đánh dấu lệnh đã gửi: lệnh đó có thể đã lên Sheet dù không nhận được phản hồi, nên không gộp lệnh sau vào nó.
-    markSent(ids) { writeOps(this.storage, this.ops().map(op => ids.has(op.opId) ? {...op, sent: true} : op)); }
+    markSent(ids) { writeOps(this.storage, readOps(this.storage).map(op => ids.has(op.opId) ? {...op, sent: true} : op)); }
+    // Chỉ lấy lệnh đã nằm trong hàng đợi: thư chưa gộp được thì không có chỗ đánh dấu đã gửi.
     batch(limit, maxCount) {
       const list = []; let size = 20, deletes = 0;
-      for (const op of this.ops()) {
+      for (const op of readOps(this.storage)) {
         const length = JSON.stringify(strip(op)).length + 1;
         if (this.held(op) || this.unloadedFor(op).length) continue;   // lệnh bị giữ hoặc chưa tải tab không chặn lệnh sau nó
         if (list.length >= maxCount || size + length > limit || (op.type === 'delete' && deletes >= MAX_DELETES)) break;
@@ -258,7 +289,9 @@
           catch (error) { loadError = error; }
         }
         // Gửi từng lượt; lệnh thêm vào trong lúc gửi được gửi ở lượt sau.
-        for (let list = this.batch(MAX_BODY, MAX_BATCH); list.length; list = this.batch(MAX_BODY, MAX_BATCH)) {
+        let collected;
+        const next = () => { collected = this.collect(); return this.batch(MAX_BODY, MAX_BATCH); };
+        for (let list = next(); list.length; list = next()) {
           const ids = new Set(list.map(op => op.opId));
           this.markSent(ids);
           this.status('Đang đồng bộ Google Sheets…');
@@ -267,7 +300,7 @@
           const result = await this.call('POST', sent ? {ops: list, tabs: sent} : {ops: list});
           if (!result?.ok) throw serverError(result);
           if (!Array.isArray(result.results) || !result.matrices) throw Error(REDEPLOY);
-          writeOps(this.storage, this.ops().filter(op => !ids.has(op.opId)));
+          writeOps(this.storage, readOps(this.storage).filter(op => !ids.has(op.opId)));
           const tabs = this.accept(result, asked, sent);
           const byId = new Map(list.map(op => [op.opId, op])), notices = [];
           let rejected = 0;
@@ -287,6 +320,7 @@
           this.onRemote?.(this.view(), [...new Set(notices)], {rejected, tabs});
         }
         if (loadError) throw loadError;
+        if (!collected) throw Error(FULL);
         this.failures = 0; this.retryIn = null; this.lastSyncedAt = Date.now();
         const at = new Date(this.lastSyncedAt);
         if (!this.holdStatus()) this.status(`✓ Đã đồng bộ lúc ${pad(at.getHours())}:${pad(at.getMinutes())}`);
@@ -301,6 +335,7 @@
     // Gọi khi rời trang (pagehide): gửi keepalive với tabs: [] (Apps Script không đọc lại tab nào), không chờ phản hồi. Lệnh vẫn ở hàng đợi; lần mở sau gửi lại,
     // Code.gs nhận ra opId đã làm và bỏ qua.
     flushOnExit() {
+      this.collect();
       if (!this.connected || !this.configured()) return;
       const list = this.batch(MAX_EXIT_BODY, MAX_BATCH);
       if (!list.length) return;
@@ -310,6 +345,6 @@
   }
   // Dùng được trước khi tạo store (app quyết định dữ liệu khởi đầu theo việc đã cấu hình Sheet hay chưa).
   SheetStore.isConfigured = () => /^https:\/\/script\.google\.com\/macros\/s\/[^/?#]+\/exec$/.test(endpoint());
-  SheetStore.OPS_KEY = OPS_KEY; SheetStore.OLD_KEY = OLD_KEY; SheetStore.migrationNotice = null;
+  SheetStore.OPS_KEY = OPS_KEY; SheetStore.INBOX_PREFIX = INBOX_PREFIX; SheetStore.OLD_KEY = OLD_KEY; SheetStore.migrationNotice = null;
   root.SheetStore = SheetStore;
 })(window);

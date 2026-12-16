@@ -116,7 +116,7 @@ ol.flow li{margin:8px 0}
         <ol class="flow">
           <li><code>index.html</code> nạp script theo thứ tự: config → schema → tab-data → sync → stats → seating → restaurant → charts → xlsx → backups → services → app.</li>
           <li><code>app.js:201</code> đọc <code>localStorage['wedding-planner-local-v1']</code> → <code>normalizeState()</code> và <code>cachedTabs</code> (các tab Sheet máy đã có; bản lưu cũ không có trường này = đủ 14 tab). Chưa có hoặc hỏng: đã cấu hình Sheet thì chờ tải, không hiện dữ liệu mẫu; chưa cấu hình thì <code>defaultState()</code>. Rồi <code>render()</code>: tab đã có dữ liệu thì hiện ngay, chưa có thì <code>renderTabFrame()</code> <span class="loc">app.js:410</span> hiện khung đang tải.</li>
-          <li><code>loadSheet()</code> <span class="loc">app.js:1241</span> → <code>openTabData()</code> <span class="loc">app.js:1226</span> → <code>WeddingTabData.tabsFor(tab)</code> → <code>SheetStore.request()</code> <span class="loc">sheet-sync.js:161</span> → <code>GET /exec?tabs=A,B</code> → <code>doGet()</code> chỉ đọc các tab đó, trả <code>{tabs, matrices}</code>. Code.gs cũ bỏ qua <code>tabs</code>, trả <code>{matrices}</code> đủ 14 tab; web coi như đã tải hết.</li>
+          <li><code>loadSheet()</code> <span class="loc">app.js:1241</span> → <code>openTabData()</code> <span class="loc">app.js:1226</span> → <code>WeddingTabData.tabsFor(tab)</code> → <code>SheetStore.request()</code> <span class="loc">sheet-sync.js:189</span> → <code>GET /exec?tabs=A,B</code> → <code>doGet()</code> chỉ đọc các tab đó, trả <code>{tabs, matrices}</code>. Code.gs cũ bỏ qua <code>tabs</code>, trả <code>{matrices}</code> đủ 14 tab; web coi như đã tải hết.</li>
           <li>Dữ liệu web = bản Sheet của tab đã tải (tab chưa tải giữ dữ liệu trên máy) + lệnh còn chờ gửi (<code>view()</code> = <code>applyOps()</code> + <code>stateFromRows()</code>). Dữ liệu máy cũ khác Sheet → lưu bản sao, <b>không gửi lên Sheet</b>.</li>
           <li><code>flush()</code> gửi các lệnh còn trong hàng đợi (nếu có). Lệnh thuộc tab chưa tải trong phiên: tải nhóm tab đó trước rồi mới gửi.</li>
         </ol>
@@ -131,8 +131,8 @@ ol.flow li{margin:8px 0}
         <h2 style="margin-top:18px">Mỗi lần sửa · <code>update()</code> <span class="loc">app.js:340</span></h2>
         <ol class="flow">
           <li>Thao tác (click/submit) → <code>handleAction()</code> / <code>submitForm()</code> đổi <code>state</code> → <code>update()</code>.</li>
-          <li><code>update()</code> so <code>rowsFor(state)</code> với lần trước <b>theo ID</b> bằng <code>diffRows()</code> <span class="loc">sheet-schema.js:126</span> → lệnh <code>add</code> / <code>update</code> (chỉ các ô đổi) / <code>delete</code> → <code>persist()</code> → <code>render()</code> → <code>sheetStore.enqueue(lệnh)</code> (tab phụ: <code>SheetStore.append()</code>). Tab Sheet chưa tải không sinh lệnh.</li>
-          <li><code>enqueue()</code> <span class="loc">sheet-sync.js:200</span> gộp lệnh chưa gửi của cùng một dòng (<code>compactOps()</code>), lưu vào <code>wedding-planner-sheet-ops-v1</code>, hẹn <code>flush()</code> sau 450 ms.</li>
+          <li><code>update()</code> so <code>rowsFor(state)</code> với lần trước <b>theo ID</b> bằng <code>diffRows()</code> <span class="loc">sheet-schema.js:126</span> → lệnh <code>add</code> / <code>update</code> (chỉ các ô đổi) / <code>delete</code> → <code>persist()</code> → <code>render()</code> → <code>sheetStore.enqueue(lệnh)</code> (tab phụ: <code>SheetStore.append()</code> ghi một thư riêng <code>wedding-planner-sheet-inbox-v1:…</code>, tab đồng bộ gộp bằng <code>collect()</code>). Tab Sheet chưa tải không sinh lệnh.</li>
+          <li><code>enqueue()</code> <span class="loc">sheet-sync.js:228</span> gộp lệnh chưa gửi của cùng một dòng (<code>compactOps()</code>), lưu vào <code>wedding-planner-sheet-ops-v1</code>, hẹn <code>flush()</code> sau 450 ms.</li>
           <li><code>flush()</code>: gửi từng lượt ≤ 200 lệnh, đánh dấu <code>sent</code> trước khi gửi → <code>POST {ops, tabs}</code>, <code>tabs</code> là nhóm cha con của các tab vừa ghi. Khi đóng trang <code>tabs: []</code>: không đọc lại tab nào.</li>
           <li>Apps Script <code>doPost()</code> <span class="loc">Code.gs:280</span>: kiểm tra từng lệnh (<code>validateOp_</code>; lệnh sai thành <code>rejected</code>, lệnh khác vẫn ghi), khóa, bỏ qua <code>opId</code> đã làm (CacheService 6 giờ), <code>apply_()</code> tìm dòng theo ID và đọc lại ô ID trên Sheet (<code>locate_</code>): thêm cuối (ID đã có → <code>exists</code>, không ghi đè) / ghi ô / <code>deleteRow</code> (xóa cha kèm con, cháu). Ô bắt đầu bằng <code>=</code> được lưu thành chữ. Không có thao tác ghi lại cả tab.</li>
           <li>Phản hồi <code>{results, tabs, matrices}</code> (chỉ nhóm tab vừa ghi; Code.gs cũ: đủ 14 tab, không có <code>tabs</code>) → bỏ lệnh đã gửi khỏi hàng đợi → <code>onRemote(view())</code> thay dữ liệu web. <code>missing</code> → báo người dùng; <code>rejected</code> / <code>missing-parent</code> → lưu bản sao trên máy rồi báo kèm lý do; <code>exists</code> / <code>duplicate</code> → không báo.</li>
@@ -150,7 +150,8 @@ ol.flow li{margin:8px 0}
         <table>
           <tr><th>Khóa</th><th>Nội dung</th></tr>
           <tr><td class="mono">wedding-planner-local-v1</td><td>Toàn bộ <code>state</code> + <code>cachedTabs</code> (app.js:7)</td></tr>
-          <tr><td class="mono">wedding-planner-sheet-ops-v1</td><td>Hàng đợi lệnh theo ID, dùng chung giữa các tab (sheet-sync.js:9)</td></tr>
+          <tr><td class="mono">wedding-planner-sheet-ops-v1</td><td>Hàng đợi lệnh theo ID, chỉ tab đồng bộ ghi (sheet-sync.js:9)</td></tr>
+          <tr><td class="mono">wedding-planner-sheet-inbox-v1:&lt;thời điểm&gt;:&lt;mã tab&gt;:&lt;số&gt;</td><td>Thư: lệnh của tab không giữ việc đồng bộ, mỗi lần thêm một khóa; tab đồng bộ gộp vào hàng đợi rồi xóa</td></tr>
           <tr><td class="mono">wedding-planner-sheet-pending-v1</td><td>Hàng đợi bản cũ; được đổi thành lệnh một lần rồi xóa</td></tr>
           <tr><td class="mono">wedding-planner-backups-v1</td><td>10 bản sao gần nhất (backups.js)</td></tr>
           <tr><td class="mono">wedding-planner-view-v1</td><td>Tab đang xem (app.js:214)</td></tr>
@@ -271,9 +272,9 @@ const NODES=[
   fns:[['byView',10,'Bảng tab web → tab Sheet, luôn có Cài đặt'],['withFamily',20,'Thêm mọi tab cha, con, cháu; bỏ tên lạ'],['tabsFor',32,'Nhóm tab Sheet của một tab web (tab lạ dùng Lịch trình)']]},
  {id:'sync',file:'sheet-sync.js',layer:'sync',x:620,y:350,title:'sheet-sync.js',sub:'class SheetStore',
   role:'Hàng đợi lệnh theo ID; GET ?tabs= để đọc theo nhóm tab, POST {ops, tabs} để ghi; một lúc một yêu cầu; dữ liệu web = Sheet + lệnh chờ gửi.',
-  fns:[['append (static)',35,'Thêm lệnh vào hàng đợi chung'],['migrate',54,'Đổi hàng đợi bản cũ thành lệnh'],['view',118,'Sheet + lệnh chờ gửi'],
-   ['ingest / accept',125,'Ghép phản hồi vào các tab đã hỏi; không có `tabs` = Code.gs cũ, đủ 14 tab'],['fetchTabs',149,'GET các tab kèm nhóm cha con'],['load',158,'Tải một nhóm tab, xếp hàng khi bận'],['connect',159,'Tải đủ 14 tab (Tải từ Sheets), không gửi gì'],['request',161,'Như load, chỉ giữ yêu cầu mới nhất (chuyển tab)'],['enqueue / kick',200,'Lưu lệnh, hẹn flush 450 ms'],['flush',237,'Gửi từng lượt ≤ 200 lệnh, thử lại khi lỗi mạng, bỏ lệnh rejected; lệnh của tab chưa tải thì tải tab trước'],
-   ['flushOnExit',303,'keepalive khi rời trang, tabs: [] để không đọc lại'],['discardPending',221,'Bỏ hàng đợi']]},
+  fns:[['append (static)',49,'Tab phụ: ghi lệnh thành một thư riêng'],['collect',94,'Tab đồng bộ: gộp thư vào hàng đợi rồi xóa thư'],['migrate',69,'Đổi hàng đợi bản cũ thành lệnh'],['view',146,'Sheet + lệnh chờ gửi'],
+   ['ingest / accept',153,'Ghép phản hồi vào các tab đã hỏi; không có `tabs` = Code.gs cũ, đủ 14 tab'],['fetchTabs',177,'GET các tab kèm nhóm cha con'],['load',186,'Tải một nhóm tab, xếp hàng khi bận'],['connect',187,'Tải đủ 14 tab (Tải từ Sheets), không gửi gì'],['request',189,'Như load, chỉ giữ yêu cầu mới nhất (chuyển tab)'],['enqueue / kick',228,'Lưu lệnh, hẹn flush 450 ms'],['flush',268,'Gửi từng lượt ≤ 200 lệnh, thử lại khi lỗi mạng, bỏ lệnh rejected; lệnh của tab chưa tải thì tải tab trước'],
+   ['flushOnExit',337,'keepalive khi rời trang, tabs: [] để không đọc lại'],['discardPending',251,'Bỏ hàng đợi']]},
  {id:'gas',file:'apps-script/Code.gs',layer:'ext',x:620,y:460,title:'apps-script/Code.gs',sub:'Web App chạy quyền chủ Sheet',
   role:'Dán vào Apps Script, triển khai Web App "Bất kỳ ai". Sửa xong phải tạo phiên bản triển khai mới.',
   fns:[['COLUMNS / BOOLEAN_COLS / NUMBER_COLS',7,'Phải khớp sheet-schema.js'],['output_',33,'JSON hoặc JSONP'],['matrix_ / value_',66,'Đọc tab, chuẩn hóa ô, bỏ dấu \' trước =' ],
@@ -285,7 +286,7 @@ const NODES=[
  {id:'tests',file:'tests/',layer:'test',x:40,y:400,title:'tests/*.cjs',sub:'npm test · node --test',
   role:'Kiểm thử Node, không cần cài gói. CI: .github/workflows/test.yml.',
   fns:[['schema-test.cjs',1,'→ sheet-schema.js'],['store-test.cjs',1,'→ sheet-sync.js (vm, fetch giả)'],['apps-script-test.cjs',1,'→ Code.gs (SpreadsheetApp giả)'],
-   ['stats-test.cjs',1,'→ stats.js'],['seating-test.cjs',1,'→ seating.js'],['restaurant-test.cjs',1,'→ restaurant.js'],['services-test.cjs',1,'→ services.js'],['tab-data-test.cjs',1,'→ tab-data.js'],['lazy-load-e2e-test.cjs',1,'→ tải theo tab: sheet-sync.js + Code.gs trên Sheet giả'],['services-sync-test.cjs',1,'→ đồng bộ 3 tab So sánh dịch vụ'],['charts-test.cjs',1,'→ charts.js'],['xlsx-test.cjs',1,'→ xlsx.js'],['render-test.cjs',1,'→ toàn bộ script với DOM giả']]},
+   ['stats-test.cjs',1,'→ stats.js'],['seating-test.cjs',1,'→ seating.js'],['restaurant-test.cjs',1,'→ restaurant.js'],['services-test.cjs',1,'→ services.js'],['tab-data-test.cjs',1,'→ tab-data.js'],['lazy-load-e2e-test.cjs',1,'→ tải theo tab: sheet-sync.js + Code.gs trên Sheet giả'],['queue-race-test.cjs',1,'→ hai tab cùng sửa, sheet-sync.js'],['services-sync-test.cjs',1,'→ đồng bộ 3 tab So sánh dịch vụ'],['charts-test.cjs',1,'→ charts.js'],['xlsx-test.cjs',1,'→ xlsx.js'],['render-test.cjs',1,'→ toàn bộ script với DOM giả']]},
  {id:'ci',file:'.github/workflows/test.yml',layer:'test',x:40,y:510,title:'GitHub Actions',sub:'chạy npm test mỗi lần push',role:'Workflow CI.',fns:[]}
 ];
 const EDGES=[

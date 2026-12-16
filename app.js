@@ -331,8 +331,8 @@ const localStatus=()=>setSyncStatus(sheetStore.configured()?'✓ Đã lưu trên
 /* Đầy bộ nhớ: bỏ bớt bản sao trên máy cũ nhất rồi lưu lại, trước khi báo lỗi. */
 const persist=()=>{if(pendingRemote?.storage){persistSkipped=true;return}   // đang hoãn dữ liệu của tab khác: không ghi đè nó bằng bản cũ (lệnh đã nằm trong hàng đợi chung)
  const save=()=>localStorage.setItem(KEY,JSON.stringify({...state,cachedTabs:[...cached]}));try{try{save()}catch(err){if(!LocalBackups.isQuota(err)||!LocalBackups.makeRoom(localStorage,save))throw err}if(syncRole==='follower')showFollowerStatus();else if(!sheetStore.connected)localStatus()}catch(err){toast('Không lưu được dữ liệu: bộ nhớ trình duyệt đã đầy hoặc bị chặn.',true)}};
-/* Mỗi thao tác: so dòng trước/sau theo ID, sinh lệnh thêm/sửa/xóa cho đúng các dòng đó và xếp vào hàng đợi chung
- * (tab đồng bộ gửi; tab phụ chỉ thêm vào hàng đợi). sync=false: dữ liệu vừa lấy từ Sheet, không sinh lệnh.
+/* Mỗi thao tác: so dòng trước/sau theo ID, sinh lệnh thêm/sửa/xóa cho đúng các dòng đó và xếp vào hàng đợi
+ * (tab đồng bộ gửi; tab phụ chỉ bỏ lệnh vào hộp thư, xem sheet-sync.js). sync=false: dữ liệu vừa lấy từ Sheet, không sinh lệnh.
  * allowDelete=false: khôi phục bản sao / JSON chỉ thêm hoặc sửa, không xóa dòng trên Sheet. */
 const MAX_DELETES_PER_ACTION=3;
 const queueOps=list=>{list=list.filter(o=>cached.has(o.tab));   // tab chưa tải không bao giờ sinh lệnh
@@ -1456,7 +1456,7 @@ document.addEventListener('toggle',ev=>{if(ev.target?.matches?.('[data-seat-loos
 /* Nhiều tab: nhận dữ liệu tab khác ghi vào localStorage (không ghi lại, không sinh lệnh: lệnh đã nằm trong hàng đợi chung). */
 window.addEventListener('storage',ev=>{
  if(ev.key===STATUS_KEY){if(syncRole==='follower')showFollowerStatus();return}
- if(ev.key===SheetStore.OPS_KEY){if(syncRole==='leader')sheetStore.kick();return}
+ if(ev.key===SheetStore.OPS_KEY||SheetStore.isInboxKey(ev.key)){if(syncRole==='leader')sheetStore.kick();return}
  if(ev.key===LOAD_REQ_KEY){if(syncRole==='leader'&&sheetStore.configured()&&ev.newValue!=null)serveLoadRequest(ev.newValue);return}
  if(ev.key!==KEY||ev.newValue==null)return;
  if(uiBusy()){deferRemote({storage:true,raw:ev.newValue});return}   // bản mới nhất của tab khác; lệnh của tab này được áp lại lúc áp
