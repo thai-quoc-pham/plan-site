@@ -39,6 +39,12 @@
   };
   const number = value => Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0;
   const optionalMoney = value => value == null || str(value).trim() === '' ? '' : number(value);
+  // Đánh giá đơn vị: số từ 1 đến 5, làm tròn một chữ số thập phân; nhận cả '4,6' gõ tay trên Sheet; khác thì trống.
+  const rating = value => {
+    if (value == null || typeof value === 'boolean' || str(value).trim() === '') return '';
+    const n = Number(str(value).trim().replace(',', '.'));
+    return n >= 1 && n <= 5 ? Math.round(n * 10) / 10 : '';
+  };
   const bool = value => value === true || /^(true|1|yes|có|da|đã)$/i.test(str(value).trim());
   // Ô thiếu (undefined/null, vd. tệp JSON cũ) thành '': JSON bỏ mất trường undefined, sinh lệnh sửa không có ô nào.
   const cell = value => value == null ? '' : value;
@@ -104,7 +110,7 @@
     const orderOf = (v, i) => blankOr(v, n => n >= 0) === '' ? i + 1 : Number(v);
     const serviceTypes = ordered(body('Loại dịch vụ').map((r, i) => ({id:str(r[0]), name:str(r[1]), note:str(r[2]), order:orderOf(r[3], i)})));
     const typeIds = new Set(serviceTypes.map(t => t.id));
-    const vendors = ordered(body('Đơn vị cung cấp').map((r, i) => ({id:str(r[0]), typeId:str(r[1]), name:str(r[2]), address:str(r[3]), phone:str(r[4]), link:str(r[5]), total:blankOr(r[6], n => n >= 0), chosen:bool(r[7]), rating:blankOr(r[8], n => Number.isInteger(n) && n >= 1 && n <= 5), note:str(r[9]), order:orderOf(r[10], i)})).filter(x => typeIds.has(x.typeId)));
+    const vendors = ordered(body('Đơn vị cung cấp').map((r, i) => ({id:str(r[0]), typeId:str(r[1]), name:str(r[2]), address:str(r[3]), phone:str(r[4]), link:str(r[5]), total:blankOr(r[6], n => n >= 0), chosen:bool(r[7]), rating:rating(r[8]), note:str(r[9]), order:orderOf(r[10], i)})).filter(x => typeIds.has(x.typeId)));
     const vendorIds = new Set(vendors.map(x => x.id));
     const vendorItems = ordered(body('Chi tiết đơn vị').map((r, i) => ({id:str(r[0]), vendorId:str(r[1]), name:str(r[2]), price:blankOr(r[3], n => n >= 0), order:orderOf(r[4], i)})).filter(x => vendorIds.has(x.vendorId)));
     return {version:2, meta, schedule, todos, budget, guestGroups, tables, seatRules, restaurants, restaurantServices, serviceTypes, vendors, vendorItems};
@@ -215,5 +221,5 @@
     return {rows: out, results};
   }
   const stateFromRows = (rows, fallback) => parse(Object.fromEntries(names.map(tab => [tab, [columns[tab], ...rows[tab].map((row, index) => [index + 1, ...row])]])), fallback);
-  return {columns, dataColumns, names, optionalTabs, parents, rowsFor, matrixFor, parse, diffRows, compactOps, applyOps, stateFromRows};
+  return {rating, columns, dataColumns, names, optionalTabs, parents, rowsFor, matrixFor, parse, diffRows, compactOps, applyOps, stateFromRows};
 });

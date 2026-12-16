@@ -855,7 +855,10 @@ const draftOf=(b,d)=>JSON.stringify({base:{restaurants:b[0],restaurantServices:b
     a.submit('vendor','',form(),[R('','','50000')]);assert.match(a.toast(),/Dịch vụ con 1: nhập tên/);assert.equal(sv(a).vendors.length,5);assert.match(md(a),/editor-form/);assert.deepEqual(op(a),[]);
     a.submit('vendor','',form({link:'javascript:alert(1)'}),[]);assert.match(a.toast(),/Link không hợp lệ/);assert.equal(sv(a).vendors.length,5);
     a.submit('vendor','',form({total:'abc'}),[]);assert.match(a.toast(),/Giá tiền tổng không hợp lệ/);
-    a.submit('vendor','',form({total:'1',rating:'9'}),[]);assert.match(a.toast(),/1 đến 5/);
+    for(const bad of ['9','0,5','5,1','4,65','abc']){a.submit('vendor','',form({total:'1',rating:bad}),[]);assert.match(a.toast(),/1 đến 5/,bad)}
+    // Đánh giá là số có một chữ số thập phân, nhận cả dấu phẩy và dấu chấm
+    for(const good of ['4,6','4.6']){const b=open(mk());b.click('vendor-edit',{id:'v2'});assert.match(b.modal(),/name="rating"[^>]*value="3,0"/);b.submit('vendor','v2',form({name:'Studio B',rating:good}),[R('i3','Gói 1','2500000'),R('i4','Gói 2','500000')]);
+     assert.equal(JSON.parse(b.store[KEY]).vendors.find(x=>x.id==='v2').rating,4.6);assert.match(b.html(),/4,6\/5/);assert.doesNotMatch(b.html(),/★|☆/)}
     a.submit('vendor','',form({name:' Ảnh Z ',typeId:'ty1',link:'zalo.me/z',total:'12.500.000',rating:'4',phone:' 0912 ',address:'  HN '}),[R('','Album','2.000.000'),R('','',''),R('','Thợ phụ',''),R('','Phụ kiện','0')]);
     st=sv(a);const nv=st.vendors.find(x=>x.name==='Ảnh Z');
     assert.deepEqual([nv.typeId,nv.link,nv.total,nv.rating,nv.phone,nv.address,nv.chosen,nv.order],['ty1','https://zalo.me/z',12500000,4,'0912','HN',false,5]);

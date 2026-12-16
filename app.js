@@ -181,12 +181,12 @@ function normalizeState(o){
  x.restaurants=(Array.isArray(o.restaurants)?o.restaurants:[]).filter(r=>r&&typeof r==='object'&&Object.hasOwn(Rest.SIDES,r.side)).map(r=>{const chosen=!!r.chosen&&!chosenSides.has(r.side);if(chosen)chosenSides.add(r.side);return{id:r.id||id(),side:r.side,name:String(r.name??''),address:String(r.address??''),contact:String(r.contact??''),phone:String(r.phone??''),hall:String(r.hall??''),tables:optNum(r.tables,Infinity,true),vat:optNum(r.vat,100),chosen,note:String(r.note??'')}});
  const known=new Set(x.restaurants.map(r=>r.id));
  x.restaurantServices=(Array.isArray(o.restaurantServices)?o.restaurantServices:[]).filter(v=>v&&typeof v==='object'&&known.has(v.restaurantId)).map(v=>({id:v.id||id(),restaurantId:v.restaurantId,name:String(v.name??''),group:String(v.group??''),price:optNum(v.price,Infinity),unit:Object.hasOwn(Rest.UNITS,v.unit)?v.unit:'goi',qty:optNum(v.qty,Infinity),selected:!!v.selected,note:String(v.note??'')}));
- // So sánh dịch vụ: cùng quy tắc với sheet-schema (tiền ≥ 0 hoặc trống, đánh giá nguyên 1-5 hoặc trống, dòng mồ côi bị bỏ).
+ // So sánh dịch vụ: cùng quy tắc với sheet-schema (tiền ≥ 0 hoặc trống, đánh giá 1-5 có một chữ số thập phân hoặc trống, dòng mồ côi bị bỏ).
  // `order` được giữ nguyên; thiếu hoặc sai thì lấy vị trí trong mảng + 1; sắp theo order (hòa giữ thứ tự mảng).
  const ordered=(a,keep)=>(Array.isArray(a)?a:[]).map((v,i)=>[v,i]).filter(([v])=>v&&typeof v==='object').map(([v,i])=>({...keep(v),order:optNum(v.order,Infinity)===''?i+1:Number(v.order)})).sort((p,q)=>p.order-q.order);
  x.serviceTypes=ordered(o.serviceTypes,v=>({id:v.id||id(),name:String(v.name??''),note:String(v.note??'')}));
  const typeIds=new Set(x.serviceTypes.map(v=>v.id));
- x.vendors=ordered(o.vendors,v=>({id:v.id||id(),typeId:String(v.typeId??''),name:String(v.name??''),address:String(v.address??''),phone:String(v.phone??''),link:String(v.link??''),total:optNum(v.total,Infinity),chosen:!!v.chosen,rating:(r=>r===''||!Number.isInteger(r)||r<1||r>5?'':r)(optNum(v.rating,5)),note:String(v.note??'')})).filter(v=>typeIds.has(v.typeId));
+ x.vendors=ordered(o.vendors,v=>({id:v.id||id(),typeId:String(v.typeId??''),name:String(v.name??''),address:String(v.address??''),phone:String(v.phone??''),link:String(v.link??''),total:optNum(v.total,Infinity),chosen:!!v.chosen,rating:SheetSchema.rating(v.rating),note:String(v.note??'')})).filter(v=>typeIds.has(v.typeId));
  const vendorIds=new Set(x.vendors.map(v=>v.id));
  x.vendorItems=ordered(o.vendorItems,v=>({id:v.id||id(),vendorId:String(v.vendorId??''),name:String(v.name??''),price:optNum(v.price,Infinity)})).filter(v=>vendorIds.has(v.vendorId));
  x.meta.tableSize=Math.max(1,Math.floor(num(x.meta.tableSize)||10));return x;
@@ -800,6 +800,7 @@ const SVC_SORTS=[['default','Mặc định'],['price-asc','Giá thấp đến ca
 const soft=message=>Object.assign(Error(message),{soft:true});
 const nl=v=>String(v==null?'':v).replace(/\r\n?/g,'\n');
 const nameOf=x=>x.name||'Chưa đặt tên';
+const ratingText=r=>r===''||r==null?'':Number(r).toFixed(1).replace('.',',');
 const byOrder=(a,b)=>(Number(a.order)||0)-(Number(b.order)||0);
 const attrSel=(action,id0)=>`[data-action="${action}"][data-id="${CSS.escape(id0)}"]`;
 const focusSvc=(...sels)=>{for(const s of sels){const el=s&&$(s);if(el){el.focus();return}}};
@@ -832,7 +833,7 @@ function svcVendorCard(en,chosen){
  const price=p.value==null?'<div class="cmp-price none"><span class="cmp-price-label">Giá tổng</span><span class="cmp-price-value">Chưa có giá</span></div>':`<div class="cmp-price"><span class="cmp-price-label">Giá tổng</span><b class="cmp-price-value money">${currency(p.value)}</b>${p.source==='items'?'<span class="fine">Cộng từ các dịch vụ con</span>':''}${p.mismatch?`<span class="status orange cmp-mismatch">${ico('alert')} Tổng chi tiết: ${currency(p.itemsTotal)}</span>`:''}</div>`;
  const dd=(k,x)=>x?`<div><dt>${k}</dt><dd>${x}</dd></div>`:'';
  const linkHtml=!v.link?'':link.safe?`<a href="${e(link.url)}" target="_blank" rel="noopener noreferrer">${e(v.link)}</a>`:`<span>${e(v.link)}</span> <span class="fine">(không phải link http/https nên không mở được)</span>`;
- const rating=v.rating?`<span class="cmp-rating"><span aria-hidden="true">${'★'.repeat(v.rating)}${'☆'.repeat(5-v.rating)}</span> ${v.rating}/5 sao</span>`:'<span class="fine">Chưa đánh giá</span>';
+ const rating=v.rating?`<span class="cmp-rating">Đánh giá: ${ratingText(v.rating)}/5</span>`:'<span class="fine">Chưa đánh giá</span>';
  const li=en.items.map(i=>`<li><span class="cmp-item-name">${e(nameOf(i))}</span><span class="cmp-item-price">${i.price===''?'Chưa có giá':currency(i.price)}</span></li>`).join('');
  const items=!n?'':n>5?`<details class="cmp-items"><summary>Dịch vụ con (${n})</summary><ul>${li}</ul></details>`:`<div class="cmp-items"><h5>Dịch vụ con (${n})</h5><ul>${li}</ul></div>`;
  return `<article class="cmp-vendor ${chosen?'is-chosen':''}" data-vendor="${e(v.id)}"><div class="cmp-vendor-head"><div class="cmp-vendor-title"><h4>${e(nm)}</h4>${rating}</div>${price}</div>
@@ -871,7 +872,7 @@ function openVendor(id0){
  const its=old?state.vendorItems.filter(i=>i.vendorId===old.id).sort(byOrder):[{}];
  const itemsBox=`<div class="field-wrap wide cmp-items-edit"><div class="label" id="items-label">Dịch vụ con (không bắt buộc)</div><div id="item-list" role="group" aria-labelledby="items-label">${its.map((it,i)=>itemRow(it,i+1)).join('')}</div><div class="cmp-items-foot">${btn(ico('plus')+' Thêm dịch vụ con','item-add','btn small')}<span class="fine" id="item-sum" aria-live="polite"></span></div><div class="help">Dòng để trống cả tên và giá sẽ được bỏ qua. Giá có thể nhập hoặc để trống.</div></div>`;
  showModal(id0?'Sửa đơn vị cung cấp':'Thêm đơn vị cung cấp','Đơn vị thuộc một dịch vụ; giá tổng hiển thị nổi bật để dễ so sánh.',
- inp('name','Tên đơn vị',x.name,'text',{required:true,wide:true})+sel('typeId','Loại dịch vụ',x.typeId,state.serviceTypes.map(t=>[t.id,nameOf(t)]),true)+inp('address','Địa chỉ',x.address,'text',{wide:true})+inp('phone','Số điện thoại',x.phone,'tel')+inp('link','Link (website, Facebook...)',x.link,'text',{placeholder:'VD: https://...'})+inp('total','Giá tiền tổng (VND)',x.total,'text',{mode:'numeric',help:'Chỉ nhập số. Để trống thì lấy tổng các dịch vụ con có giá.'})+sel('rating','Đánh giá',x.rating,[['','Chưa đánh giá'],...[1,2,3,4,5].map(n=>[String(n),`${n} sao`])])+itemsBox+txt('note','Ghi chú',x.note,'',2000),
+ inp('name','Tên đơn vị',x.name,'text',{required:true,wide:true})+sel('typeId','Loại dịch vụ',x.typeId,state.serviceTypes.map(t=>[t.id,nameOf(t)]),true)+inp('address','Địa chỉ',x.address,'text',{wide:true})+inp('phone','Số điện thoại',x.phone,'tel')+inp('link','Link (website, Facebook...)',x.link,'text',{placeholder:'VD: https://...'})+inp('total','Giá tiền tổng (VND)',x.total,'text',{mode:'numeric',help:'Chỉ nhập số. Để trống thì lấy tổng các dịch vụ con có giá.'})+inp('rating','Đánh giá (từ 1 đến 5)',ratingText(x.rating),'text',{mode:'decimal',placeholder:'VD: 4,6',help:'Tối đa 1 chữ số thập phân. Để trống nếu chưa đánh giá.'})+itemsBox+txt('note','Ghi chú',x.note,'',2000),
  'vendor',id0||'',true);
  updateItemSum();
 }
@@ -911,8 +912,8 @@ function submitVendor(f,oldId,data){
  const type=state.serviceTypes.find(t=>t.id===data.typeId);
  if(!type)throw soft('Dịch vụ đã chọn không còn nữa (có thể đã bị xóa ở máy khác). Hãy chọn dịch vụ khác ở ô Loại dịch vụ.');
  const total=Svc.parseMoney(data.total);if(!total.ok)throw soft('Giá tiền tổng không hợp lệ: chỉ nhập số từ 0 trở lên.');
- const rateText=String(data.rating??'').trim(),rating=rateText===''?'':Number(rateText);
- if(rating!==''&&!(Number.isInteger(rating)&&rating>=1&&rating<=5))throw soft('Đánh giá phải từ 1 đến 5 sao.');
+ const rateText=String(data.rating??'').trim(),rating=SheetSchema.rating(rateText);
+ if(rateText&&(rating===''||!/^\d([.,]\d)?$/.test(rateText)))throw soft('Đánh giá phải là số từ 1 đến 5, tối đa 1 chữ số thập phân (VD: 4,6).');
  const rawLink=String(data.link||'').trim();let link=rawLink;
  if(rawLink&&!(prev&&rawLink===prev.link)){const n=Svc.normalizeLink(rawLink);if(!n.safe)throw soft('Link không hợp lệ: chỉ nhận địa chỉ http:// hoặc https://.');link=n.url}
  const parsed=[];

@@ -48,7 +48,7 @@ test('parse: thiếu 3 tab → rỗng; order trống/sai lấy i+1; sắp theo o
   d[T]=[d[T][0],[1,'a','A','',1]];
   d[V]=[d[V][0],[1,'x1','a','N1','','','',-5,false,9,'',2],[2,'x2','a','N2','','','',1000,true,3,'',1],[3,'x3','zzz','Mồ côi','','','',1,false,'','',3],[4,'x4','a','N4','','','','abc',false,2.5,'',4],[5,'x5','a','N5','','','',0,false,'5','',5],[6,'','a','Không ID','','','','',false,'','',6]];
   const v=parse(d,s).vendors;
-  assert.deepEqual(v.map(x=>[x.id,x.total,x.rating,x.chosen]),[['x2',1000,3,true],['x1','','',false],['x4','','',false],['x5',0,5,false]]);
+  assert.deepEqual(v.map(x=>[x.id,x.total,x.rating,x.chosen]),[['x2',1000,3,true],['x1','','',false],['x4','',2.5,false],['x5',0,5,false]]);
   assert.strictEqual(v[0].phone,'');assert.equal(typeof v[0].link,'string');
 });
 
@@ -157,6 +157,10 @@ test('vòng diff → compact → apply cho lại đúng dữ liệu (thêm dịc
   assert.deepEqual(plain(got.vendorItems).map(x=>x.id).sort(),['i1','i2','i4']);
 });
 
+test('đánh giá: 1 đến 5, một chữ số thập phân; nhận dấu phẩy gõ tay trên Sheet; ngoài khoảng hoặc sai thì trống',()=>{
+  for(const [raw,want] of [[4.6,4.6],['4.6',4.6],['4,6',4.6],[' 4,6 ',4.6],[5,5],[1,1],[4.64,4.6],['',''],[null,''],[true,''],[0.9,''],[5.1,''],['tốt',''],['2026-06-04','']])
+    assert.equal(schema.rating(raw),want,String(raw));
+});
 test('addOnly (khôi phục bản sao): chỉ thêm, dòng mới theo thứ tự cha trước con',()=>{
   const a=base(),b=plain(a);b.serviceTypes.push(type('t3','Mới',3));b.vendors.push(vendor('v4','t3',1));b.vendorItems.push(item('i4','v4',1));
   const ops=diff(a,b,{addOnly:true});assert.deepEqual(strip(ops).map(o=>o.tab+':'+o.id),[T+':t3',V+':v4',I+':i4']);

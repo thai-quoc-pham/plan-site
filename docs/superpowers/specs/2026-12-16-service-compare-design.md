@@ -26,7 +26,7 @@ State trên web:
 - `vendors: [{id, typeId, name, address, phone, link, total, chosen, rating, note, order}]`
 - `vendorItems: [{id, vendorId, name, price, order}]`
 
-Quy tắc đọc (giống nhau ở `sheet-schema.js` và `normalizeState`): `total`, `price` trống hoặc số ≥ 0; `rating` trống hoặc số nguyên 1–5; `chosen` là boolean; dòng mồ côi bị bỏ khi hiển thị; sắp theo `order`.
+Quy tắc đọc (giống nhau ở `sheet-schema.js` và `normalizeState`): `total`, `price` trống hoặc số ≥ 0; `rating` trống hoặc số 1–5 có một chữ số thập phân; `chosen` là boolean; dòng mồ côi bị bỏ khi hiển thị; sắp theo `order`.
 
 `order` **được lưu trong state**, không đánh lại theo vị trí như các tab cũ. Dòng mới lấy `order` lớn nhất trong cùng cha + 1. Nhờ vậy xóa một dòng chỉ sinh một lệnh, không kéo theo lệnh sửa Thứ tự của các dòng khác.
 
@@ -48,7 +48,7 @@ Quy tắc đọc (giống nhau ở `sheet-schema.js` và `normalizeState`): `tot
 
 - Khối **Đơn vị dự kiến chọn** luôn ở trên cùng, không bị bộ lọc ẩn đi. Trống thì báo "Dịch vụ … chưa chọn được đơn vị". Chọn từ 2 đơn vị trở lên thì hiện tổng chi phí của dịch vụ.
 - Danh sách **các đơn vị khác**: ô tìm theo tên (không phân biệt dấu và hoa thường), sắp xếp Mặc định / Giá thấp đến cao / Giá cao đến thấp / Đánh giá cao. Đơn vị chưa có giá luôn xếp cuối khi sắp theo giá. Lọc không ra kết quả thì có thông báo riêng.
-- Mỗi đơn vị: tên, giá tổng **nổi bật nhất**, địa chỉ, SĐT (Gọi/Zalo), link, đánh giá (chữ kèm sao), ghi chú, danh sách dịch vụ con kèm giá (không có giá thì "Chưa có giá").
+- Mỗi đơn vị: tên, giá tổng **nổi bật nhất**, địa chỉ, SĐT (Gọi/Zalo), link, đánh giá dạng số (vd. 4,6/5), ghi chú, danh sách dịch vụ con kèm giá (không có giá thì "Chưa có giá").
 - Nút **Chọn đơn vị này** / **Bỏ chọn**. Chọn được nhiều đơn vị. Bỏ chọn thì đơn vị về lại danh sách ở vị trí cũ theo cách sắp xếp.
 - Nút Thêm đơn vị chỉ dùng được khi đã chọn dịch vụ.
 - Link chỉ mở được khi là `http://` hoặc `https://`; các dạng khác (vd. `javascript:`) chỉ hiện chữ. Người dùng gõ thiếu giao thức thì thêm `https://` lúc lưu.
