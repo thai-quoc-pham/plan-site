@@ -88,14 +88,14 @@ ol.flow li{margin:8px 0}
 <nav class="tabs" role="tablist" aria-label="Các góc nhìn">
   <button role="tab" id="t-arch" aria-controls="p-arch" aria-selected="true">Kiến trúc</button>
   <button role="tab" id="t-flow" aria-controls="p-flow" aria-selected="false" tabindex="-1">Luồng đồng bộ</button>
-  <button role="tab" id="t-data" aria-controls="p-data" aria-selected="false" tabindex="-1">Dữ liệu 11 tab</button>
+  <button role="tab" id="t-data" aria-controls="p-data" aria-selected="false" tabindex="-1">Dữ liệu 14 tab</button>
   <button role="tab" id="t-act" aria-controls="p-act" aria-selected="false" tabindex="-1">Thao tác UI → hàm</button>
 </nav>
 <main>
   <section id="p-arch" role="tabpanel" aria-labelledby="t-arch">
     <div class="grid">
       <div class="card">
-        <svg id="graph" viewBox="0 0 900 600" role="group" aria-label="Sơ đồ phụ thuộc giữa các tệp"></svg>
+        <svg id="graph" viewBox="0 0 900 690" role="group" aria-label="Sơ đồ phụ thuộc giữa các tệp"></svg>
         <div class="legend">
           <span style="--f:var(--ui);--b:var(--ui-b)">Giao diện</span>
           <span style="--f:var(--logic);--b:var(--logic-b)">Logic thuần (có test)</span>
@@ -112,28 +112,28 @@ ol.flow li{margin:8px 0}
   <section id="p-flow" role="tabpanel" aria-labelledby="t-flow" hidden>
     <div class="grid">
       <div class="card">
-        <h2>Mở trang · <code>startSheet()</code> <span class="loc">app.js:584</span></h2>
+        <h2>Mở trang · <code>startSheet()</code> <span class="loc">app.js:1040</span></h2>
         <ol class="flow">
           <li><code>index.html</code> nạp script theo thứ tự: config → schema → sync → stats → seating → charts → xlsx → backups → app.</li>
-          <li><code>app.js:176</code> đọc <code>localStorage['wedding-planner-local-v1']</code> → <code>normalizeState()</code> (hỏng thì <code>defaultState()</code> và bỏ hàng đợi bản cũ), rồi <code>render()</code>.</li>
-          <li><code>loadSheet()</code> <span class="loc">app.js:589</span> → <code>SheetStore.connect()</code> <span class="loc">sheet-sync.js:91</span> → <code>GET /exec</code> → Apps Script <code>doGet()</code> trả <code>{matrices}</code>.</li>
+          <li><code>app.js:195</code> đọc <code>localStorage['wedding-planner-local-v1']</code> → <code>normalizeState()</code> (hỏng thì <code>defaultState()</code> và bỏ hàng đợi bản cũ), rồi <code>render()</code>.</li>
+          <li><code>loadSheet()</code> <span class="loc">app.js:1045</span> → <code>SheetStore.connect()</code> <span class="loc">sheet-sync.js:105</span> → <code>GET /exec</code> → Apps Script <code>doGet()</code> trả <code>{matrices}</code>.</li>
           <li>Dữ liệu web = bản Sheet + lệnh còn chờ gửi (<code>view()</code> = <code>applyOps()</code> + <code>stateFromRows()</code>). Dữ liệu máy cũ khác Sheet → lưu bản sao, <b>không gửi lên Sheet</b>.</li>
           <li><code>flush()</code> gửi các lệnh còn trong hàng đợi (nếu có).</li>
         </ol>
-        <h2 style="margin-top:18px">Mỗi lần sửa · <code>update()</code> <span class="loc">app.js:212</span></h2>
+        <h2 style="margin-top:18px">Mỗi lần sửa · <code>update()</code> <span class="loc">app.js:232</span></h2>
         <ol class="flow">
           <li>Thao tác (click/submit) → <code>handleAction()</code> / <code>submitForm()</code> đổi <code>state</code> → <code>update()</code>.</li>
-          <li><code>update()</code> so <code>rowsFor(state)</code> với lần trước <b>theo ID</b> bằng <code>diffRows()</code> <span class="loc">sheet-schema.js:79</span> → lệnh <code>add</code> / <code>update</code> (chỉ các ô đổi) / <code>delete</code> → <code>persist()</code> → <code>render()</code> → <code>sheetStore.enqueue(lệnh)</code> (tab phụ: <code>SheetStore.append()</code>).</li>
-          <li><code>enqueue()</code> <span class="loc">sheet-sync.js:100</span> gộp lệnh chưa gửi của cùng một dòng (<code>compactOps()</code>), lưu vào <code>wedding-planner-sheet-ops-v1</code>, hẹn <code>flush()</code> sau 450 ms.</li>
+          <li><code>update()</code> so <code>rowsFor(state)</code> với lần trước <b>theo ID</b> bằng <code>diffRows()</code> <span class="loc">sheet-schema.js:120</span> → lệnh <code>add</code> / <code>update</code> (chỉ các ô đổi) / <code>delete</code> → <code>persist()</code> → <code>render()</code> → <code>sheetStore.enqueue(lệnh)</code> (tab phụ: <code>SheetStore.append()</code>).</li>
+          <li><code>enqueue()</code> <span class="loc">sheet-sync.js:114</span> gộp lệnh chưa gửi của cùng một dòng (<code>compactOps()</code>), lưu vào <code>wedding-planner-sheet-ops-v1</code>, hẹn <code>flush()</code> sau 450 ms.</li>
           <li><code>flush()</code>: gửi từng lượt ≤ 200 lệnh, đánh dấu <code>sent</code> trước khi gửi → <code>POST {ops}</code>.</li>
-          <li>Apps Script <code>doPost()</code> <span class="loc">Code.gs:224</span>: kiểm tra từng lệnh (<code>validateOp_</code>; lệnh sai thành <code>rejected</code>, lệnh khác vẫn ghi), khóa, bỏ qua <code>opId</code> đã làm (CacheService 6 giờ), <code>apply_()</code> tìm dòng theo ID và đọc lại ô ID trên Sheet (<code>locate_</code>): thêm cuối (ID đã có → <code>exists</code>, không ghi đè) / ghi ô / <code>deleteRow</code> (xóa cha kèm con). Ô bắt đầu bằng <code>=</code> được lưu thành chữ. Không có thao tác ghi lại cả tab.</li>
-          <li>Phản hồi <code>{results, matrices}</code> → bỏ lệnh đã gửi khỏi hàng đợi → <code>onRemote(view())</code> thay dữ liệu web. <code>missing</code> / <code>missing-parent</code> → báo người dùng; <code>rejected</code> → lưu bản sao trên máy rồi báo kèm lý do; <code>exists</code> / <code>duplicate</code> → không báo.</li>
+          <li>Apps Script <code>doPost()</code> <span class="loc">Code.gs:268</span>: kiểm tra từng lệnh (<code>validateOp_</code>; lệnh sai thành <code>rejected</code>, lệnh khác vẫn ghi), khóa, bỏ qua <code>opId</code> đã làm (CacheService 6 giờ), <code>apply_()</code> tìm dòng theo ID và đọc lại ô ID trên Sheet (<code>locate_</code>): thêm cuối (ID đã có → <code>exists</code>, không ghi đè) / ghi ô / <code>deleteRow</code> (xóa cha kèm con, cháu). Ô bắt đầu bằng <code>=</code> được lưu thành chữ. Không có thao tác ghi lại cả tab.</li>
+          <li>Phản hồi <code>{results, matrices}</code> → bỏ lệnh đã gửi khỏi hàng đợi → <code>onRemote(view())</code> thay dữ liệu web. <code>missing</code> → báo người dùng; <code>rejected</code> / <code>missing-parent</code> → lưu bản sao trên máy rồi báo kèm lý do; <code>exists</code> / <code>duplicate</code> → không báo.</li>
         </ol>
         <h2 style="margin-top:18px">Thao tác thủ công trong Cài đặt</h2>
         <ul>
-          <li><b>Tải từ Sheets</b> → <code>reloadSheet()</code> <span class="loc">app.js:603</span>: tải lại Sheet, giữ lệnh chưa gửi rồi gửi tiếp.</li>
-          <li><b>Bỏ thay đổi chưa gửi</b> → <code>discardPending()</code> <span class="loc">app.js:621</span>: lưu bản sao, xóa hàng đợi, trở về bản Sheet.</li>
-          <li><b>Khôi phục</b> bản sao / JSON → <code>update(true,{allowDelete:false})</code>: chỉ thêm/sửa. <b>Thêm dòng thiếu</b> → <code>addMissingFromBackup()</code> <span class="loc">app.js:412</span>: chỉ thêm.</li>
+          <li><b>Tải từ Sheets</b> → <code>reloadSheet()</code> <span class="loc">app.js:1059</span>: tải lại Sheet, giữ lệnh chưa gửi rồi gửi tiếp.</li>
+          <li><b>Bỏ thay đổi chưa gửi</b> → <code>discardPending()</code> <span class="loc">app.js:1077</span>: lưu bản sao, xóa hàng đợi, trở về bản Sheet.</li>
+          <li><b>Khôi phục</b> bản sao / JSON → <code>update(true,{allowDelete:false})</code>: chỉ thêm/sửa. <b>Thêm dòng thiếu</b> → <code>addMissingFromBackup()</code> <span class="loc">app.js:587</span>: chỉ thêm.</li>
         </ul>
       </div>
       <aside class="card">
@@ -144,8 +144,8 @@ ol.flow li{margin:8px 0}
           <tr><td class="mono">wedding-planner-sheet-ops-v1</td><td>Hàng đợi lệnh theo ID, dùng chung giữa các tab (sheet-sync.js:9)</td></tr>
           <tr><td class="mono">wedding-planner-sheet-pending-v1</td><td>Hàng đợi bản cũ; được đổi thành lệnh một lần rồi xóa</td></tr>
           <tr><td class="mono">wedding-planner-backups-v1</td><td>10 bản sao gần nhất (backups.js)</td></tr>
-          <tr><td class="mono">wedding-planner-view-v1</td><td>Tab đang xem (app.js:179)</td></tr>
-          <tr><td class="mono">wedding-planner-scroll-v1</td><td>Vị trí cuộn, sessionStorage (app.js:179)</td></tr>
+          <tr><td class="mono">wedding-planner-view-v1</td><td>Tab đang xem (app.js:202)</td></tr>
+          <tr><td class="mono">wedding-planner-scroll-v1</td><td>Vị trí cuộn, sessionStorage (app.js:202)</td></tr>
         </table>
         <h3>Trạng thái trong SheetStore</h3>
         <ul class="fns">
@@ -158,13 +158,13 @@ ol.flow li{margin:8px 0}
   </section>
 
   <section id="p-data" role="tabpanel" aria-labelledby="t-data" hidden>
-    <p class="note">Mỗi tab có cột <code>STT</code> (công thức) ở A, ID/khóa ở B. Ánh xạ cột ↔ state ở <code>sheet-schema.js:36</code> (<code>rowsFor</code>) và <code>:46</code> (<code>parse</code>); kiểu ô ở <code>Code.gs:18–20</code>.</p>
+    <p class="note">Bảy tab đầu có cột <code>STT</code> (công thức) ở A, ID/khóa ở B; bảy tab Apps Script tự tạo bắt đầu ngay từ cột ID. Ánh xạ cột ↔ state ở <code>sheet-schema.js:45</code> (<code>rowsFor</code>) và <code>:63</code> (<code>parse</code>); kiểu ô ở <code>Code.gs:29–31</code>.</p>
     <div class="cols-wrap" id="datacards"></div>
   </section>
 
   <section id="p-act" role="tabpanel" aria-labelledby="t-act" hidden>
     <div class="card">
-      <p class="note" style="margin-top:0">Mọi nút có <code>data-action</code>; <code>handleAction()</code> <span class="loc">app.js:557</span> rẽ nhánh theo tên. Form trong modal đi qua <code>submitForm()</code> <span class="loc">app.js:411</span>.</p>
+      <p class="note" style="margin-top:0">Mọi nút có <code>data-action</code>; <code>handleAction()</code> <span class="loc">app.js:1087</span> rẽ nhánh theo tên. Form trong modal đi qua <code>submitForm()</code> <span class="loc">app.js:643</span>.</p>
       <table id="acttable"><thead><tr><th>data-action</th><th>Gọi tới</th><th>Ghi chú</th></tr></thead><tbody></tbody></table>
     </div>
   </section>
@@ -175,46 +175,49 @@ ol.flow li{margin:8px 0}
 const NODES=[
  {id:'html',file:'index.html',layer:'ui',x:40,y:30,title:'index.html',sub:'Khung trang + thứ tự script',
   role:'Trang duy nhất. Có #app, #modal-root, #toast-root. Nạp script defer kèm ?v= để phá cache.',
-  fns:[['script order',23,'config → schema → sync → stats → seating → charts → xlsx → app']]},
+  fns:[['script order',23,'config → schema → sync → stats → seating → restaurant → charts → xlsx → backups → services → app']]},
  {id:'css',file:'styles.css',layer:'ui',x:40,y:150,title:'styles.css',sub:'Giao diện, màu theo ý nghĩa',
   role:'Toàn bộ CSS. Quy ước màu: xanh dương = tổng, mint = tốt, vàng = chờ, đỏ = quá hạn, lavender = tiến độ.',fns:[]},
- {id:'app',file:'app.js',layer:'ui',x:330,y:30,title:'app.js',sub:'Trạng thái, render, thao tác (639 dòng)',
-  role:'Lõi giao diện: giữ state/view, render 4 tab, modal, form, xuất/nhập, khởi động đồng bộ.',
+ {id:'app',file:'app.js',layer:'ui',x:330,y:30,title:'app.js',sub:'Trạng thái, render, thao tác (1275 dòng)',
+  role:'Lõi giao diện: giữ state/view, render 6 tab, modal, form, xuất/nhập, khởi động đồng bộ.',
   fns:[
-   ['defaultState / normalizeState',161,'Tạo và chuẩn hóa state (version 2)'],
-   ['state (khởi tạo)',174,'Đọc localStorage'],
-   ['setSyncStatus',187,'Cập nhật dòng trạng thái đồng bộ'],
-   ['sheetStore',188,'new SheetStore(setSyncStatus, ()=>state)'],
-   ['persist',190,'Ghi state vào localStorage'],
-   ['update',211,'diffRows theo ID → persist → render → enqueue lệnh'],
-   ['layout',205,'Topbar, nav, masthead, footer'],
-   ['render',218,'Chọn renderSchedule/Todos/Budget/Guests'],
-   ['renderSchedule',221,'Tab Lịch trình'],
-   ['renderTodos',240,'Tab To-do'],
-   ['budgetInsights',254,'Cảnh báo ngân sách'],
-   ['renderBudget',269,'Tab Ngân sách (dùng Stats + Charts)'],
-   ['guestGroupHtml',289,'Một nhóm khách + bộ lọc thiệp'],
-   ['guestInsights',299,'Thống kê khách mời'],
-   ['renderGuests',317,'Tab Khách mời'],
-   ['renderTableSeating',326,'Sơ đồ bàn'],
-   ['restaurantDraft / editDraft / saveRestaurantDraft / discardRestaurantDraft',238,'Nháp Nhà hàng trên máy; Lưu = diff(gốc, nháp) → applyOps → update()'],
-   ['renderRestaurants / restView',691,'Tab Nhà hàng: tab con Nhà trai/Nhà gái, thẻ, bảng giá, giá dự kiến'],
-   ['openRestaurant / openService / submitRestaurantForm / setSvcSelected',740,'Form và chọn dịch vụ (chỉ sửa nháp)'],
-   ['showModal / closeModal',339,'Modal dùng chung'],
-   ['openSchedule / openTodo / openBudget / openGuest',344,'Mở form sửa'],
-   ['openSettings',372,'Cài đặt + nút Tải/Ghi Sheets'],
-   ['openWeddingInfo / applyWeddingInfo',382,'Sửa tên, ngày cưới'],
-   ['parseGuestLine',404,'Nhập nhanh "Tên - SĐT - +2"'],
-   ['submitForm',411,'Xử lý mọi form modal'],
-   ['exportJSON / exportCSV / exportXLSX',457,'Xuất dữ liệu'],
-   ['guestRows / scheduleRows / todoRows / budgetRows / tableRows',460,'Dòng cho file xuất'],
-   ['importGuestRows',467,'Nhập khách từ Excel/CSV'],
-   ['seedSchedule / seedTodo / seedBudget',483,'Dữ liệu mẫu'],
-   ['startSheet',521,'Kết nối Sheet khi mở trang'],
-   ['reloadSheet',540,'Tải từ Sheets'],
+   ['defaultState / normalizeState',165,'Tạo và chuẩn hóa state (version 2)'],
+   ['state (khởi tạo)',195,'Đọc localStorage'],
+   ['setSyncStatus',213,'Cập nhật dòng trạng thái đồng bộ'],
+   ['sheetStore',222,'new SheetStore(setSyncStatus, ()=>state)'],
+   ['persist',226,'Ghi state vào localStorage'],
+   ['update',232,'diffRows theo ID → persist → render → enqueue lệnh'],
+   ['layout',287,'Topbar, nav, masthead, footer'],
+   ['render',300,'Chọn renderSchedule/Todos/Budget/Guests/Restaurants/Services'],
+   ['renderSchedule',303,'Tab Lịch trình'],
+   ['renderTodos',322,'Tab To-do'],
+   ['budgetInsights',336,'Cảnh báo ngân sách'],
+   ['renderBudget',351,'Tab Ngân sách (dùng Stats + Charts)'],
+   ['guestGroupHtml',371,'Một nhóm khách + bộ lọc thiệp'],
+   ['guestInsights',381,'Thống kê khách mời'],
+   ['renderGuests',404,'Tab Khách mời'],
+   ['renderTableSeating',456,'Sơ đồ bàn'],
+   ['restaurantDraft / editDraft / saveRestaurantDraft / discardRestaurantDraft',248,'Nháp Nhà hàng trên máy; Lưu = diff(gốc, nháp) → applyOps → update()'],
+   ['renderRestaurants / restView',723,'Tab Nhà hàng: tab con Nhà trai/Nhà gái, thẻ, bảng giá, giá dự kiến'],
+   ['openRestaurant / openService / submitRestaurantForm / setSvcSelected',755,'Form và chọn dịch vụ (chỉ sửa nháp)'],
+   ['renderServices / svcCostSection / svcTypesSection / svcVendorsSection',854,'Tab So sánh dịch vụ: chi phí, card dịch vụ, đơn vị; chỉ dựng chi tiết của dịch vụ đang chọn'],
+   ['openServiceType / openVendor / submitServiceType / submitVendor',860,'Popup dịch vụ và đơn vị (kèm dòng dịch vụ con); lưu ngay, không có nháp'],
+   ['deleteServiceType / deleteVendor / chooseVendor',938,'Xóa dịch vụ (hỏi 2 lần), xóa đơn vị (hỏi 1 lần), chọn/bỏ chọn'],
+   ['showModal / closeModal',521,'Modal dùng chung'],
+   ['openSchedule / openTodo / openBudget / openGuest',526,'Mở form sửa'],
+   ['openSettings',604,'Cài đặt + nút Tải/Ghi Sheets'],
+   ['openWeddingInfo / applyWeddingInfo',614,'Sửa tên, ngày cưới'],
+   ['parseGuestLine',636,'Nhập nhanh "Tên - SĐT - +2"'],
+   ['submitForm',643,'Xử lý mọi form modal'],
+   ['exportJSON / exportCSV / exportXLSX',963,'Xuất dữ liệu'],
+   ['guestRows / scheduleRows / todoRows / budgetRows / tableRows',966,'Dòng cho file xuất'],
+   ['importGuestRows',976,'Nhập khách từ Excel/CSV'],
+   ['seedSchedule / seedTodo / seedBudget',992,'Dữ liệu mẫu'],
+   ['startSheet',1040,'Kết nối Sheet khi mở trang'],
+   ['reloadSheet',1059,'Tải từ Sheets'],
    ['uploadSheet',550,'Ghi dữ liệu máy lên Sheets'],
-   ['handleAction',557,'Bảng rẽ nhánh data-action'],
-   ['event listeners',609,'click / change / input / keydown / submit / drag nhóm khách']]},
+   ['handleAction',1087,'Bảng rẽ nhánh data-action'],
+   ['event listeners',1188,'click / change / input / keydown / submit / drag nhóm khách']]},
  {id:'stats',file:'stats.js',layer:'logic',x:330,y:250,title:'stats.js',sub:'window.WeddingStats',
   role:'Thống kê thuần, không đụng DOM.',
   fns:[['cost',16,'Thực tế nếu có, không thì dự trù'],['budgetStats',18,'Tổng, theo danh mục, lịch thanh toán, mục tiêu, bình quân khách/mâm'],
@@ -236,36 +239,41 @@ const NODES=[
   fns:[['MAX_PER_SIDE / SIDES / UNITS / GROUPS',8,'Hằng số: 5 nhà hàng mỗi bên, đơn vị /bàn /khách trọn gói /cái'],['quantity / lineTotal',18,'Số lượng và thành tiền một dịch vụ (trống → theo số bàn)'],
    ['estimate',30,'Tạm tính, VAT, tổng, cờ thiếu số bàn'],['canAdd / bySide',39,'Giới hạn 5 mỗi bên'],['choose / setSelected',43,'Chốt 1 nhà hàng mỗi bên, chọn dịch vụ (trả nháp mới)'],
    ['suggestTables',57,'Gợi ý số bàn theo tab Xếp bàn'],['draftFrom / isDirty / changeCount',62,'Nháp: bản sao, có đổi không, đếm dòng đổi'],['parseQuickLines',78,'Thêm nhanh: Tên; Đơn giá; Đơn vị; Nhóm']]},
+ {id:'services',file:'services.js',layer:'logic',x:330,y:610,title:'services.js',sub:'window.WeddingServices',
+  role:'Tab So sánh dịch vụ thuần, không đụng DOM: giá đơn vị, chi phí theo dịch vụ, tìm và sắp xếp, link an toàn, dòng dịch vụ con.',
+  fns:[['vendorPrice',30,'Tổng tiền nếu đã nhập, không thì tổng dịch vụ con có giá'],['summary',36,'Chi phí mọi dịch vụ trong một lượt'],
+   ['list (listFor)',61,'Đơn vị của một dịch vụ: dự kiến chọn / các đơn vị khác, lọc tên, sắp xếp'],['normalizeLink',86,'Chỉ http/https mới mở được, thiếu giao thức thì thêm https://'],
+   ['parseMoney / parseItemRows',103,'Đọc ô tiền và các dòng dịch vụ con trong popup'],['nextOrder',126,'Thứ tự cho dòng mới trong cùng cha']]},
  {id:'config',file:'sheet-config.js',layer:'sync',x:620,y:30,title:'sheet-config.js',sub:'window.SHEET_CONFIG',
   role:'spreadsheetId + webAppUrl (/exec). URL công khai: ai có URL đều đọc/sửa được.',fns:[['SHEET_CONFIG',3,'']]},
  {id:'schema',file:'sheet-schema.js',layer:'sync',x:620,y:120,title:'sheet-schema.js',sub:'window.SheetSchema',
-  role:'Sơ đồ 11 tab, chuyển state ↔ ma trận Sheet.',
-  fns:[['dataColumns / columns',8,'Tên cột; columns thêm STT'],['day',23,'ISO → YYYY-MM-DD'],['rowsFor',36,'state → dòng mỗi tab (ô thiếu → \'\')'],
-   ['matrixFor',45,'rowsFor + tiêu đề + STT'],['parse',46,'Ma trận → state, kiểm tra tiêu đề/ID/khóa ngoại'],['diffRows',79,'So hai bản theo ID → lệnh add/update/delete'],
-   ['compactOps',106,'Gộp lệnh chưa gửi của cùng dòng'],['applyOps',133,'Áp lệnh như Code.gs'],['stateFromRows',156,'Dòng → state']]},
+  role:'Sơ đồ 14 tab, chuyển state ↔ ma trận Sheet.',
+  fns:[['dataColumns / columns',8,'Tên cột; columns thêm STT'],['day',32,'ISO → YYYY-MM-DD'],['rowsFor',45,'state → dòng mỗi tab (ô thiếu → \'\')'],
+   ['matrixFor',62,'rowsFor + tiêu đề + STT'],['parse',63,'Ma trận → state, kiểm tra tiêu đề/ID/khóa ngoại'],['diffRows',120,'So hai bản theo ID → lệnh add/update/delete'],
+   ['compactOps',147,'Gộp lệnh chưa gửi của cùng dòng'],['applyOps',190,'Áp lệnh như Code.gs'],['stateFromRows',217,'Dòng → state']]},
  {id:'sync',file:'sheet-sync.js',layer:'sync',x:620,y:250,title:'sheet-sync.js',sub:'class SheetStore',
   role:'Hàng đợi lệnh theo ID; GET để đọc, POST {ops} để ghi; dữ liệu web = Sheet + lệnh chờ gửi.',
-  fns:[['append (static)',32,'Thêm lệnh vào hàng đợi chung'],['migrate',46,'Đổi hàng đợi bản cũ thành lệnh'],['view',88,'Sheet + lệnh chờ gửi'],
-   ['connect',91,'GET, không gửi gì'],['enqueue / kick',100,'Lưu lệnh, hẹn flush 450 ms'],['flush',131,'Gửi từng lượt ≤ 200 lệnh, thử lại khi lỗi mạng, bỏ lệnh rejected'],
-   ['flushOnExit',176,'keepalive khi rời trang'],['discardPending',119,'Bỏ hàng đợi']]},
+  fns:[['append (static)',33,'Thêm lệnh vào hàng đợi chung'],['migrate',47,'Đổi hàng đợi bản cũ thành lệnh'],['view',102,'Sheet + lệnh chờ gửi'],
+   ['connect',105,'GET, không gửi gì'],['enqueue / kick',114,'Lưu lệnh, hẹn flush 450 ms'],['flush',150,'Gửi từng lượt ≤ 200 lệnh, thử lại khi lỗi mạng, bỏ lệnh rejected'],
+   ['flushOnExit',208,'keepalive khi rời trang'],['discardPending',135,'Bỏ hàng đợi']]},
  {id:'gas',file:'apps-script/Code.gs',layer:'ext',x:620,y:400,title:'apps-script/Code.gs',sub:'Web App chạy quyền chủ Sheet',
   role:'Dán vào Apps Script, triển khai Web App "Bất kỳ ai". Sửa xong phải tạo phiên bản triển khai mới.',
-  fns:[['COLUMNS / BOOLEAN_COLS / NUMBER_COLS',7,'Phải khớp sheet-schema.js'],['output_',22,'JSON hoặc JSONP'],['matrix_ / value_',48,'Đọc tab, chuẩn hóa ô, bỏ dấu \' trước =' ],
-   ['snapshot_',71,'Đọc 11 tab có khóa'],['doGet',79,'Trả {matrices}'],['cell_',93,'Ô chữ bắt đầu bằng = ghi kèm dấu \''],['validateOp_',107,'Kiểm tra một lệnh (sai → rejected)'],
-   ['locate_',144,'Tìm dòng theo ID, đọc lại ô ID trước khi ghi'],['append_',165,'Thêm cuối, chỉ dùng lại dòng trống, đọc lại dòng đích trước khi ghi'],
-   ['apply_',195,'Thêm (ID đã có → exists)/sửa ô/xóa theo ID, xóa cha kèm con'],['doPost',224,'POST {ops}: lỗi cấp yêu cầu, loại lệnh sai, bỏ opId đã làm, ghi, trả {results, matrices}']]},
- {id:'sheet',file:'',layer:'ext',x:620,y:510,title:'Google Sheets',sub:'11 tab dữ liệu',
-  role:'Nguồn dữ liệu chính. Xem tab "Dữ liệu 11 tab".',fns:[]},
+  fns:[['COLUMNS / BOOLEAN_COLS / NUMBER_COLS',7,'Phải khớp sheet-schema.js'],['output_',33,'JSON hoặc JSONP'],['matrix_ / value_',66,'Đọc tab, chuẩn hóa ô, bỏ dấu \' trước =' ],
+   ['snapshot_',92,'Đọc 14 tab có khóa'],['doGet',100,'Trả {matrices}'],['cell_',115,'Ô chữ bắt đầu bằng = ghi kèm dấu \''],['validateOp_',129,'Kiểm tra một lệnh (sai → rejected)'],
+   ['locate_',170,'Tìm dòng theo ID, đọc lại ô ID trước khi ghi'],['append_',192,'Thêm cuối, chỉ dùng lại dòng trống, đọc lại dòng đích trước khi ghi'],
+   ['apply_',232,'Thêm (ID đã có → exists)/sửa ô/xóa theo ID, xóa cha kèm con, cháu (cascade_)'],['doPost',268,'POST {ops}: lỗi cấp yêu cầu, loại lệnh sai, bỏ opId đã làm, ghi, trả {results, matrices}']]},
+ {id:'sheet',file:'',layer:'ext',x:620,y:510,title:'Google Sheets',sub:'14 tab dữ liệu',
+  role:'Nguồn dữ liệu chính. Xem tab "Dữ liệu 14 tab".',fns:[]},
  {id:'tests',file:'tests/',layer:'test',x:40,y:400,title:'tests/*.cjs',sub:'npm test · node --test',
   role:'Kiểm thử Node, không cần cài gói. CI: .github/workflows/test.yml.',
   fns:[['schema-test.cjs',1,'→ sheet-schema.js'],['store-test.cjs',1,'→ sheet-sync.js (vm, fetch giả)'],['apps-script-test.cjs',1,'→ Code.gs (SpreadsheetApp giả)'],
-   ['stats-test.cjs',1,'→ stats.js'],['seating-test.cjs',1,'→ seating.js'],['restaurant-test.cjs',1,'→ restaurant.js'],['charts-test.cjs',1,'→ charts.js'],['xlsx-test.cjs',1,'→ xlsx.js'],['render-test.cjs',1,'→ toàn bộ script với DOM giả']]},
+   ['stats-test.cjs',1,'→ stats.js'],['seating-test.cjs',1,'→ seating.js'],['restaurant-test.cjs',1,'→ restaurant.js'],['services-test.cjs',1,'→ services.js'],['services-sync-test.cjs',1,'→ đồng bộ 3 tab So sánh dịch vụ'],['charts-test.cjs',1,'→ charts.js'],['xlsx-test.cjs',1,'→ xlsx.js'],['render-test.cjs',1,'→ toàn bộ script với DOM giả']]},
  {id:'ci',file:'.github/workflows/test.yml',layer:'test',x:40,y:510,title:'GitHub Actions',sub:'chạy npm test mỗi lần push',role:'Workflow CI.',fns:[]}
 ];
 const EDGES=[
- ['html','css','nạp'],['html','app','nạp'],['app','stats','tính'],['app','seating','xếp bàn','left'],['app','restaurant','giá & nháp','left'],['app','charts','vẽ','left'],['app','xlsx','xuất/nhập','left'],
+ ['html','css','nạp'],['html','app','nạp'],['app','stats','tính'],['app','seating','xếp bàn','left'],['app','restaurant','giá & nháp','left'],['app','charts','vẽ','left'],['app','xlsx','xuất/nhập','left'],['app','services','so sánh giá','left'],
  ['app','schema','rowsFor/diffRows'],['app','sync','SheetStore'],['sync','schema','parse'],['sync','config','URL'],
- ['sync','gas','GET/POST'],['gas','sheet','đọc/ghi'],['tests','app',''],['tests','stats',''],['tests','seating',''],['tests','restaurant',''],['tests','charts',''],['tests','xlsx',''],
+ ['sync','gas','GET/POST'],['gas','sheet','đọc/ghi'],['tests','app',''],['tests','stats',''],['tests','seating',''],['tests','restaurant',''],['tests','charts',''],['tests','xlsx',''],['tests','services',''],
  ['tests','schema',''],['tests','sync',''],['tests','gas',''],['ci','tests','chạy']
 ];
 const W=230,H=62;
@@ -327,9 +335,12 @@ const TABS_DATA=[
  ['Bàn tiệc','ID, Mã bàn, Sức chứa, Phía, Vị trí, Ghi chú, Thứ tự','state.tables[] · Sức chứa trống = theo số người/mâm · Apps Script tự tạo tab khi chưa có'],
  ['Ràng buộc chỗ ngồi','ID, Khách A, Khách B, Loại','state.seatRules[] · chưa dùng ở giai đoạn 1 · Apps Script tự tạo tab khi chưa có'],
  ['Nhà hàng','ID, Phía, Tên nhà hàng, Địa chỉ, Người liên hệ, Số điện thoại, Sảnh, Số bàn dự kiến, VAT (%), Đã chốt, Ghi chú, Thứ tự','state.restaurants[] · Phía trai|gai, tối đa 5 mỗi bên · mỗi bên 1 dòng Đã chốt · Apps Script tự tạo tab khi chưa có'],
- ['Dịch vụ nhà hàng','ID, ID nhà hàng, Tên dịch vụ, Nhóm, Đơn giá (VND), Đơn vị, Số lượng, Đã chọn, Ghi chú, Thứ tự','state.restaurantServices[] · ID nhà hàng → Nhà hàng.ID (xóa cha xóa luôn con) · Đơn vị ban|khach|goi|cai · Apps Script tự tạo tab khi chưa có']
+ ['Dịch vụ nhà hàng','ID, ID nhà hàng, Tên dịch vụ, Nhóm, Đơn giá (VND), Đơn vị, Số lượng, Đã chọn, Ghi chú, Thứ tự','state.restaurantServices[] · ID nhà hàng → Nhà hàng.ID (xóa cha xóa luôn con) · Đơn vị ban|khach|goi|cai · Apps Script tự tạo tab khi chưa có'],
+ ['Loại dịch vụ','ID, Tên dịch vụ, Ghi chú, Thứ tự','state.serviceTypes[] · Thứ tự lưu trong state, không đánh lại theo vị trí · Apps Script tự tạo tab khi chưa có'],
+ ['Đơn vị cung cấp','ID, ID dịch vụ, Tên đơn vị, Địa chỉ, Số điện thoại, Link, Tổng tiền (VND), Dự kiến chọn, Đánh giá, Ghi chú, Thứ tự','state.vendors[] · ID dịch vụ → Loại dịch vụ.ID (xóa dịch vụ xóa luôn đơn vị và chi tiết) · Tổng tiền trống = lấy tổng dịch vụ con · Đánh giá trống hoặc 1–5 · Apps Script tự tạo tab khi chưa có'],
+ ['Chi tiết đơn vị','ID, ID đơn vị, Dịch vụ con, Giá tiền (VND), Thứ tự','state.vendorItems[] · ID đơn vị → Đơn vị cung cấp.ID (xóa cha xóa luôn con) · Giá trống = chưa có giá · Apps Script tự tạo tab khi chưa có']
 ];
-document.getElementById('datacards').innerHTML=TABS_DATA.map(([n,c,s])=>`<div class="card" data-search="${esc((n+' '+c+' '+s).toLowerCase())}"><h2>${esc(n)}<span class="note">${c.split(',').length+1} cột</span></h2><p class="note" style="margin:0 0 6px">STT, ${esc(c)}</p><p style="margin:0">${esc(s)}</p></div>`).join('');
+document.getElementById('datacards').innerHTML=TABS_DATA.map(([n,c,s])=>{const stt=!s.includes('Apps Script tự tạo tab');return `<div class="card" data-search="${esc((n+' '+c+' '+s).toLowerCase())}"><h2>${esc(n)}<span class="note">${c.split(',').length+(stt?1:0)} cột</span></h2><p class="note" style="margin:0 0 6px">${stt?'STT, ':''}${esc(c)}</p><p style="margin:0">${esc(s)}</p></div>`}).join('');
 
 const ACTIONS=[
  ['tab','đổi view.tab → render()','Lưu tab vào wedding-planner-view-v1'],['wedding-info','openWeddingInfo() → applyWeddingInfo()','Sửa tên, ngày cưới'],
@@ -339,7 +350,7 @@ const ACTIONS=[
  ['select-schedule-day','view.scheduleDate → render()',''],
  ['new-todo / edit-todo','openTodo(id)',''],['toggle-todo / progress-todo / complete-todo','đổi status → update()',''],['delete-todo','lọc state.todos → update()',''],
  ['new-budget / edit-budget','openBudget(id)',''],['delete-budget','lọc state.budget → update()',''],
- ['new-group','openNewGroup()',''],['delete-group / move-group','sửa state.guestGroups → update()','Kéo thả nhóm: dragstart/drop (app.js:633)'],
+ ['new-group','openNewGroup()',''],['delete-group / move-group','sửa state.guestGroups → update()','Kéo thả nhóm: dragstart/drop (app.js:1221)'],
  ['quick-guest-button','doQuick(groupId) → parseGuestLine()','Thêm nhanh một khách'],['edit-guest','openGuest(groupId, id)',''],['delete-guest','→ update()',''],
  ['checkin-guest','tăng checkedCount → update()','Không cho khi rsvp = no'],['toggle-invited / invite-group','đổi invited → update()','Theo dõi thiệp'],
  ['bulk-guests','openBulkGuests()','Dán nhiều dòng'],['guest-mode','view.guestMode → render()','Danh sách / sơ đồ bàn'],
@@ -355,6 +366,9 @@ const ACTIONS=[
  ['rest-new / rest-edit / rest-delete','openRestaurant() / editDraft()','Chỉ sửa nháp; xóa nhà hàng xóa luôn dịch vụ'],['rest-choose','Rest.choose() qua editDraft()','Chốt 1 nhà hàng mỗi bên (aria-pressed)'],
  ['svc-new / svc-edit / svc-quick / svc-delete','openService() / openServiceQuick() / editDraft()',''],['svc-toggle','setSvcSelected() → editDraft()','Chọn/Bỏ chọn; kéo thả thẻ gọi cùng hàm'],
  ['restaurant-save / restaurant-discard','saveRestaurantDraft() / discardRestaurantDraft()','Duy nhất chỗ sinh lệnh lên Sheet của tab Nhà hàng'],
+ ['stype-view','view.serviceTypeId → render()','Chọn card dịch vụ (aria-pressed); phần Đơn vị cung cấp đổi theo'],['stype-new / stype-edit','openServiceType() → submitServiceType()','Lưu ngay'],['stype-delete','deleteServiceType() → update()','Hỏi 2 lần; xóa cả đơn vị và chi tiết'],
+ ['vendor-new / vendor-edit','openVendor() → submitVendor()','Chỉ thêm được khi đã có dịch vụ đang chọn'],['vendor-delete','deleteVendor() → update()','Hỏi 1 lần; xóa cả chi tiết'],['vendor-choose','chooseVendor() → update()','Chọn đơn vị này / Bỏ chọn; chọn được nhiều đơn vị'],
+ ['item-add / item-del','addItemRow() / delItemRow()','Thêm, xóa dòng dịch vụ con trong popup'],['vendor-clear-search','view.vendorSearch → render()',''],
  ['seat-clear','seatClear() → update()','Đưa khách về Chưa xếp'],['seat-change (change)','guest.table = giá trị ô chọn → update()','Cột Bàn trong danh sách khách'],['close-modal','closeModal()','']
 ];
 document.querySelector('#acttable tbody').innerHTML=ACTIONS.map(([a,f,n])=>`<tr data-search="${esc((a+' '+f+' '+n).toLowerCase())}"><td class="mono">${esc(a)}</td><td class="mono">${esc(f)}</td><td>${esc(n)}</td></tr>`).join('');

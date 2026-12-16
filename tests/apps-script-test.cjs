@@ -1,4 +1,4 @@
-/* Code.gs chạy trong vm với Sheet giả: đọc mười một tab, ghi theo lệnh ID, không bao giờ xóa cả tab. */
+/* Code.gs chạy trong vm với Sheet giả: đọc mười bốn tab, ghi theo lệnh ID, không bao giờ xóa cả tab. */
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
@@ -51,18 +51,18 @@ const seeded=()=>{reset();post({ops:[op('add','Công việc','t1',{row:todoRow('
   op('add','Nhóm khách','g1',{row:['g1','Nhà trai',1]}),op('add','Khách mời','p1',{row:guestRow('p1','g1','An')}),op('add','Khách mời','p2',{row:guestRow('p2','g1','Bình')}),
   op('add','Lịch trình','e1',{row:['e1','2027-03-16','09:00','','Lễ','','','','planned','',false]}),op('add','Checklist','c1',{row:['c1','e1','Đón khách',false]})]})};
 
-test('GET đọc mười một tab, đổi Date thành chuỗi, hỗ trợ JSONP',()=>{
+test('GET đọc mười bốn tab, đổi Date thành chuỗi, hỗ trợ JSONP',()=>{
   reset();data['Cài đặt'].push([99,'weddingDate',vm.runInNewContext('new Date(0)')]);
-  const result=get();assert.equal(result.ok,true);assert.equal(Object.keys(result.matrices).length,11);
+  const result=get();assert.equal(result.ok,true);assert.equal(Object.keys(result.matrices).length,14);
   assert.equal(result.matrices['Cài đặt'].at(-1)[2],'FMT:yyyy-MM-dd');
   assert.match(context.doGet({parameter:{callback:'__sheet_cb_test'}}).content,/^__sheet_cb_test\(\{"ok":true/);
 });
 
-test('add: thêm đúng một dòng cuối, giữ số 0 đầu, có hộp kiểm; trả đủ chín tab',()=>{
+test('add: thêm đúng một dòng cuối, giữ số 0 đầu, có hộp kiểm; trả đủ mười bốn tab',()=>{
   reset();
   const result=post({ops:[op('add','Nhóm khách','g1',{row:['g1','Nhà trai',1]}),op('add','Khách mời','p1',{row:guestRow('p1','g1','0123')})]});
   assert.equal(result.ok,true);assert.deepEqual(result.results.map(r=>r.status),['ok','ok']);
-  assert.equal(Object.keys(result.matrices).length,11);
+  assert.equal(Object.keys(result.matrices).length,14);
   const saved=result.matrices['Khách mời'][1];
   assert.equal(saved[0],1,'STT');assert.strictEqual(saved[4],'0901234567');assert.strictEqual(saved[3],'0123');assert.strictEqual(saved[8],'05');assert.strictEqual(saved[10],'007');
   assert.strictEqual(saved[5],2);assert.strictEqual(saved[9],false);
@@ -210,7 +210,7 @@ test('thiếu bốn tab mới: doGet tự tạo đúng bốn tab với dòng ti�
   const created=[],insert=context.SpreadsheetApp.openById;
   context.SpreadsheetApp.openById=id=>{const book=insert(id);return{...book,insertSheet:name=>{created.push(name);return book.insertSheet(name)}}};
   try{
-    const result=get();assert.equal(result.ok,true);assert.equal(Object.keys(result.matrices).length,11);
+    const result=get();assert.equal(result.ok,true);assert.equal(Object.keys(result.matrices).length,14);
     assert.deepEqual(created,NEW_TABS);
     for(const name of NEW_TABS)assert.deepEqual(data[name],[schema.dataColumns[name]],'dòng 1 = tiêu đề, không STT');
     assert.equal(JSON.stringify(old.map(name=>data[name])),before,'tab cũ không bị ghi');
@@ -245,17 +245,17 @@ test('Ràng buộc chỗ ngồi: add rồi delete đúng dòng; xóa khách khô
 
 test('tab mới có sẵn nhưng trống (tạo tay, hoặc tạo được tab mà chưa ghi được tiêu đề): ghi dòng tiêu đề rồi tải và ghi bình thường',()=>{
   reset();NEW_TABS.forEach(name=>{data[name]=[]});
-  const result=get();assert.equal(result.ok,true);assert.equal(Object.keys(result.matrices).length,11);
+  const result=get();assert.equal(result.ok,true);assert.equal(Object.keys(result.matrices).length,14);
   for(const name of NEW_TABS)assert.deepEqual(data[name],[schema.dataColumns[name]],'dòng 1 = tiêu đề');
   const r=post({ops:[op('add','Bàn tiệc','b1',{row:tableRow('b1','1',10,1)})]});
   assert.deepEqual(r.results.map(x=>x.status),['ok']);assert.deepEqual(r.matrices['Bàn tiệc'].slice(1).map(row=>row[0]),['b1']);
 });
 
-test('tab mới trùng tên tab riêng của người dùng (khác tiêu đề): không có trong matrices, không bị ghi; 10 tab còn lại vẫn tải; lệnh vào tab đó bị từ chối',()=>{
+test('tab mới trùng tên tab riêng của người dùng (khác tiêu đề): không có trong matrices, không bị ghi; 13 tab còn lại vẫn tải; lệnh vào tab đó bị từ chối',()=>{
   reset();data['Bàn tiệc']=[['Bàn','Khách','Ghi chú'],['1','Anh Ba','']];data['Ràng buộc chỗ ngồi']=[];
   const before=JSON.stringify(data['Bàn tiệc']),sheet=sheets['Bàn tiệc'];
   const result=get();assert.equal(result.ok,true);
-  assert.deepEqual(Object.keys(result.matrices).sort(),schema.names.filter(name=>name!=='Bàn tiệc').sort(),'10 tab còn lại');
+  assert.deepEqual(Object.keys(result.matrices).sort(),schema.names.filter(name=>name!=='Bàn tiệc').sort(),'13 tab còn lại');
   assert.equal(JSON.stringify(data['Bàn tiệc']),before,'GET không ghi vào tab của người dùng');
   const r=post({ops:[op('add','Bàn tiệc','b1',{row:tableRow('b1','1',10,1)}),op('update','Bàn tiệc','1',{fields:{'Mã bàn':'2'}}),op('delete','Bàn tiệc','1'),op('add','Công việc','t9',{row:todoRow('t9','Mới')})]});
   assert.equal(r.ok,true);assert.deepEqual(r.results.map(x=>x.status),['rejected','rejected','rejected','ok']);
@@ -291,7 +291,94 @@ test('COLUMNS của Code.gs khớp sơ đồ web cho mọi tab',()=>{
   assert.deepEqual(JSON.parse(JSON.stringify(cols)),schema.dataColumns);
 });
 
+// ---- So sánh dịch vụ: Loại dịch vụ → Đơn vị cung cấp → Chi tiết đơn vị (3 cấp) ----
+const T3='Loại dịch vụ',V3='Đơn vị cung cấp',I3='Chi tiết đơn vị';
+const typeRow=(id,name='Chụp ảnh',order=1)=>[id,name,'',order];
+const vendorRow=(id,typeId,order=1)=>[id,typeId,'ĐV '+id,'1 Lê Lợi','0901234567','https://a.vn',5000000,true,4,'',order];
+const itemRow=(id,vendorId,order=1)=>[id,vendorId,'Mục '+id,2000000,order];
+const seed3=()=>{reset();return post({ops:[
+  op('add',T3,'t1',{row:typeRow('t1')}),op('add',T3,'t2',{row:typeRow('t2','Trang trí',2)}),
+  op('add',V3,'v1',{row:vendorRow('v1','t1')}),op('add',V3,'v2',{row:vendorRow('v2','t1',2)}),op('add',V3,'v3',{row:vendorRow('v3','t2')}),
+  op('add',I3,'i1',{row:itemRow('i1','v1')}),op('add',I3,'i2',{row:itemRow('i2','v1',2)}),op('add',I3,'i3',{row:itemRow('i3','v2')}),op('add',I3,'i4',{row:itemRow('i4','v3')})]})};
+const ids=name=>rows(name).map(r=>r[0]);
+
+test('3 tab dịch vụ: kiểu ô đúng (SĐT giữ số 0, tiền/thứ tự là số, Dự kiến chọn là hộp kiểm), thiếu cha thì missing-parent',()=>{
+  const r=seed3();assert.equal(r.ok,true,r.error);assert.ok(r.results.every(x=>x.status==='ok'));
+  const v=r.matrices[V3][1];
+  assert.strictEqual(v[5],'0901234567');assert.strictEqual(v[7],5000000);assert.strictEqual(v[8],true);assert.strictEqual(v[9],4);assert.strictEqual(v[11],1);
+  assert.equal(sheets[V3].formats['2,6'],'@');assert.equal(sheets[V3].formats['2,7'],'@','Link là cột chữ');assert.equal(sheets[V3].formats['2,8'],undefined);assert.ok(sheets[V3].checkboxes.has('2,9'));
+  assert.strictEqual(r.matrices[I3][1][4],2000000);assert.strictEqual(r.matrices[T3][1][4],1);
+  const bad=post({ops:[op('add',V3,'v9',{row:vendorRow('v9','khong-co')}),op('add',I3,'i9',{row:itemRow('i9','khong-co')}),op('update',I3,'i1',{fields:{'ID đơn vị':'khong-co'}})]});
+  assert.deepEqual(bad.results.map(x=>x.status),['missing-parent','missing-parent','missing-parent']);
+});
+
+test('xóa dịch vụ chỉ bằng một lệnh: xóa cả đơn vị và chi tiết, dịch vụ khác giữ nguyên',()=>{
+  seed3();
+  const r=post({ops:[op('delete',T3,'t1')]});assert.deepEqual(r.results.map(x=>x.status),['ok']);
+  assert.deepEqual(ids(T3),['t2']);assert.deepEqual(ids(V3),['v3']);assert.deepEqual(ids(I3),['i4']);
+  seed3();post({ops:[op('delete',V3,'v1')]});
+  assert.deepEqual(ids(V3),['v2','v3']);assert.deepEqual(ids(I3),['i3','i4']);
+});
+
+test('lệnh xóa gửi lại giữa chừng (lỗi sau khi xóa được một phần) vẫn dọn hết, không để dòng mồ côi: cháu → con → cha',()=>{
+  seed3();
+  const sheet=sheets[V3],real=sheet.deleteRow;let calls=0;
+  sheet.deleteRow=function(row){if(++calls===2)throw new Error('timeout giả lập');return real.call(this,row)};
+  const first=post({ops:[op('delete',T3,'t1')]});
+  assert.equal(first.ok,false,'lượt đầu lỗi giữa chừng');
+  const vendors=new Set(ids(V3)),types=new Set(ids(T3));
+  assert.ok(rows(I3).every(r=>vendors.has(r[1])),'chi tiết không mồ côi sau khi lỗi');assert.ok(rows(V3).every(r=>types.has(r[1])),'đơn vị không mồ côi sau khi lỗi');
+  assert.deepEqual(ids(I3),['i4'],'cháu đã xóa trước');assert.ok(ids(T3).includes('t1')&&ids(V3).includes('v1'),'cha và một phần con còn lại, chờ lượt gửi lại');
+  sheet.deleteRow=real;
+  const again=post({ops:[op('delete',T3,'t1')]});   // gửi lại lệnh chưa được xác nhận
+  assert.deepEqual(again.results.map(x=>x.status),['ok']);
+  assert.deepEqual(ids(T3),['t2']);assert.deepEqual(ids(V3),['v3']);assert.deepEqual(ids(I3),['i4']);
+});
+
+test('xóa dây chuyền: tab con hoặc cháu là tab "foreign" (tiêu đề lạ) thì bỏ qua, không ném lỗi, không ghi vào tab đó',()=>{
+  seed3();data[I3]=[['Mục','Giá'],['x','1']];const keep=JSON.stringify(data[I3]),sheet=sheets[I3];
+  const r=post({ops:[op('delete',T3,'t1'),op('add',T3,'t3',{row:typeRow('t3','Mới',3)})]});
+  assert.equal(r.ok,true,r.error);assert.deepEqual(r.results.map(x=>x.status),['ok','ok']);
+  assert.deepEqual(ids(V3),['v3']);assert.equal(JSON.stringify(data[I3]),keep);assert.deepEqual(sheet.deleted,[]);
+  seed3();data[V3]=[['Mục','Giá'],['x','1']];const keepV=JSON.stringify(data[V3]);
+  const r2=post({ops:[op('delete',T3,'t1')]});assert.equal(r2.ok,true,r2.error);assert.deepEqual(r2.results.map(x=>x.status),['ok']);
+  assert.deepEqual(ids(T3),['t2']);assert.equal(JSON.stringify(data[V3]),keepV);
+});
+
+test('thêm/sửa dòng con khi tab cha là "foreign": bị từ chối riêng lệnh đó, các lệnh khác vẫn ghi, không kẹt cả lượt',()=>{
+  seed3();data[T3]=[['Mục','Giá'],['x','1']];const keep=JSON.stringify(data[T3]);
+  const r=post({ops:[op('add',V3,'v9',{row:vendorRow('v9','t1')}),op('update',V3,'v1',{fields:{'ID dịch vụ':'t2'}}),op('update',V3,'v1',{fields:{'Tên đơn vị':'Đổi'}}),op('add','Công việc','t9',{row:todoRow('t9','Mới')})]});
+  assert.equal(r.ok,true,r.error);assert.deepEqual(r.results.map(x=>x.status),['rejected','rejected','ok','ok']);
+  assert.match(r.results[0].error,/Loại dịch vụ/);assert.match(r.results[0].error,/tiêu đề/);
+  assert.equal(JSON.stringify(data[T3]),keep);assert.ok(!(T3 in r.matrices));
+  assert.equal(rows(V3).find(x=>x[0]==='v1')[2],'Đổi');assert.ok(!ids(V3).includes('v9'));
+});
+
+test('sửa cột cha của đơn vị sang dịch vụ khác; tab mới thiếu hẳn thì được tự tạo khi ghi',()=>{
+  seed3();assert.deepEqual(post({ops:[op('update',V3,'v1',{fields:{'ID dịch vụ':'t2'}})]}).results.map(x=>x.status),['ok']);
+  assert.equal(rows(V3).find(x=>x[0]==='v1')[1],'t2');
+  reset();[T3,V3,I3].forEach(name=>{delete data[name];delete sheets[name]});
+  const r=post({ops:[op('add',T3,'t1',{row:typeRow('t1')}),op('add',V3,'v1',{row:vendorRow('v1','t1')}),op('add',I3,'i1',{row:itemRow('i1','v1')})]});
+  assert.deepEqual(r.results.map(x=>x.status),['ok','ok','ok']);
+  for(const name of [T3,V3,I3])assert.deepEqual(data[name][0],schema.dataColumns[name],'dòng 1 = tiêu đề, không STT');
+});
+
+test('cùng một chuỗi lệnh 3 cấp: Code.gs và applyOps của web cho cùng kết quả (trạng thái từng lệnh và dữ liệu từng tab)',()=>{
+  const list=[op('add',T3,'t1',{row:typeRow('t1')}),op('add',T3,'t2',{row:typeRow('t2','Trang trí',2)}),
+    op('add',V3,'v1',{row:vendorRow('v1','t1')}),op('add',V3,'v2',{row:vendorRow('v2','t1',2)}),op('add',V3,'v3',{row:vendorRow('v3','t2')}),op('add',V3,'v0',{row:vendorRow('v0','khong-co')}),
+    op('add',I3,'i1',{row:itemRow('i1','v1')}),op('add',I3,'i2',{row:itemRow('i2','v2')}),op('add',I3,'i3',{row:itemRow('i3','v3')}),op('add',I3,'i0',{row:itemRow('i0','v0')}),
+    op('add',T3,'t1',{row:typeRow('t1','Ghi đè')}),op('update',V3,'v2',{fields:{'ID dịch vụ':'t2'}}),op('update',V3,'v1',{fields:{'ID dịch vụ':'khong-co'}}),
+    op('delete',V3,'v3'),op('delete',T3,'t1'),op('delete',T3,'khong-co'),op('update',I3,'i2',{fields:{'Giá tiền (VND)':9}})];
+  reset();
+  const web=schema.applyOps(schema.rowsFor(base),list);
+  const server=post({ops:list});assert.equal(server.ok,true,server.error);
+  assert.deepEqual(server.results.map(r=>r.status),web.results.map(r=>r.status));
+  for(const name of [T3,V3,I3])assert.deepEqual(rows(name),web.rows[name].map(r=>r.map(v=>v==null?'':v)),name);
+  assert.deepEqual(ids(T3),['t2']);assert.deepEqual(ids(V3),['v2']);assert.deepEqual(ids(I3),['i2']);
+});
+
 test('tab cũ sai tiêu đề vẫn báo lỗi như trước',()=>{
   reset();data['Ngân sách'][0][2]='Tên khác';
   const result=get();assert.equal(result.ok,false);assert.match(result.error,/Sai tiêu đề tab Ngân sách/);
 });
+
