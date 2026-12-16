@@ -8,7 +8,7 @@ const KEY='wedding-planner-local-v1', CURRENT_VERSION=2;
 const Stats=window.WeddingStats,Charts=window.WeddingCharts;
 const $=(s,root=document)=>root.querySelector(s);
 const $$=(s,root=document)=>Array.from(root.querySelectorAll(s));
-const Seat=window.WeddingSeating,Rest=window.WeddingRestaurant;
+const Seat=window.WeddingSeating,Rest=window.WeddingRestaurant,Svc=window.WeddingServices;
 const id=()=>('id-'+(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2)));
 const e=v=>String(v==null?'':v).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const val=(v,f='')=>(v==null?f:String(v));
@@ -58,6 +58,7 @@ listCheck:'<path d="m3 7 2 2 3-4M12 7h9m-18 9 2 2 3-4m4 2h9"/>',
 maximize:'<path d="M3 9V3h6M21 15v6h-6M3 3l7 7M21 21l-7-7"/>',
 undo:'<path d="M3 9V3m0 6h6M3 9a9 9 0 1 1 1.3 7"/>',
 restaurant:'<path d="M7 3v7a2 2 0 0 0 2 2v9M11 3v7a2 2 0 0 1-2 2M17 21V3c-2.2 1.6-3 4.2-3 7.5V13h3"/>',
+compare:'<path d="M12 3v18M5 21h14M5 7h14M7 7l-3.5 7a3.5 3.5 0 0 0 7 0zM17 7l-3.5 7a3.5 3.5 0 0 0 7 0z"/>',
 star:'<path d="m12 2 3 6 7 .9-5 5 .9 7.1-5.9-3.4-5.9 3.4.9-7.1-5-5L9 8z"/>',
 };
 const ico=(name)=>`<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75">${iconPaths[name]||iconPaths.info}</svg>`;
@@ -196,9 +197,9 @@ const hadLocalData=!!localStorage.getItem(KEY)&&!localUnreadable;
 /* Không có dữ liệu máy đọc được (đang là dữ liệu mẫu): bỏ hàng đợi bản cũ, không đổi nó thành lệnh từ dữ liệu mẫu. */
 if(!hadLocalData)try{localStorage.removeItem(SheetStore.OLD_KEY)}catch{}
 let localChangedSinceBoot=false;
-let view={tab:'schedule',scheduleSearch:'',scheduleDate:'all',todoSearch:'',todoStatus:'all',todoCategory:'all',budgetSearch:'',budgetCategory:'all',budgetStatus:'all',budgetSort:'default',guestSearch:'',guestStatus:'all',guestInvite:'all',guestSort:'default',guestMode:'list',seatPick:null,seatGroup:'all',seatSearch:'',seatLooseClosed:false,restaurantSide:'trai',restaurantId:'',restGroup:'all',menu:false};
+let view={tab:'schedule',scheduleSearch:'',scheduleDate:'all',todoSearch:'',todoStatus:'all',todoCategory:'all',budgetSearch:'',budgetCategory:'all',budgetStatus:'all',budgetSort:'default',guestSearch:'',guestStatus:'all',guestInvite:'all',guestSort:'default',guestMode:'list',seatPick:null,seatGroup:'all',seatSearch:'',seatLooseClosed:false,restaurantSide:'trai',restaurantId:'',restGroup:'all',serviceTypeId:'',vendorSearch:'',vendorSort:'default',menu:false};
 /* Nhớ tab đang xem (qua các lần mở web) và vị trí cuộn (khi tải lại trong cùng thẻ trình duyệt). */
-const VIEW_KEY='wedding-planner-view-v1',SCROLL_KEY='wedding-planner-scroll-v1',TABS=['schedule','todo','guests','budget','restaurant'];
+const VIEW_KEY='wedding-planner-view-v1',SCROLL_KEY='wedding-planner-scroll-v1',TABS=['schedule','todo','guests','budget','restaurant','services'];
 try{const saved=localStorage.getItem(VIEW_KEY);if(TABS.includes(saved))view.tab=saved}catch{}
 let restoreScroll=(()=>{try{const y=Number(window.sessionStorage?.getItem(SCROLL_KEY));return y>0?y:null}catch{return null}})();
 try{if('scrollRestoration' in history)history.scrollRestoration='manual'}catch{}
@@ -279,9 +280,10 @@ const sumBudget=()=>{const b=state.budget,est=b.reduce((s,r)=>s+nonneg(r.estimat
 const escOpt=(options,sel,allLabel)=>`${allLabel===undefined?'':`<option value="all">${e(allLabel)}</option>`}${options.map(([v,t])=>`<option value="${e(v)}" ${String(sel)===String(v)?'selected':''}>${e(t)}</option>`).join('')}`;
 const select=(options,current,attrs='')=>`<select class="field" ${attrs}>${escOpt(options,current)}</select>`;
 function toast(message,error=false){const el=$('#toast-root');el.innerHTML=`<div class="toast ${error?'error':''}">${e(message)}</div>`;clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.innerHTML='',3500)}
-function tabTitle(){return{schedule:'Lịch trình',todo:'To-do',budget:'Ngân sách',guests:'Khách mời',restaurant:'Nhà hàng'}[view.tab]||'Lịch trình'}
-function tabDescription(){return{schedule:'Sắp xếp từng mốc thời gian để ngày trọng đại diễn ra thật suôn sẻ.',todo:'Theo dõi tiến độ chuẩn bị, người phụ trách và thời hạn công việc.',budget:'Quản lý dự trù, chi phí thực tế và những khoản tiền đã thanh toán.',guests:'Quản lý nhóm khách, xác nhận tham dự và sắp xếp bàn tiệc.',restaurant:'So sánh nhà hàng tham khảo cho từng bên, chọn dịch vụ và ước tính chi phí tiệc.'}[view.tab]}
-function nav(){return[['schedule','Lịch trình','calendar'],['todo','To-do','listCheck'],['guests','Khách mời','users'],['budget','Ngân sách','wallet'],['restaurant','Nhà hàng','restaurant']].map(([key,label,ic])=>`<button class="nav-btn ${view.tab===key?'active':''}" data-action="tab" data-key="${key}" aria-current="${view.tab===key?'page':'false'}">${ico(ic)} ${label}</button>`).join('')}
+function tabTitle(){return{schedule:'Lịch trình',todo:'To-do',budget:'Ngân sách',guests:'Khách mời',restaurant:'Nhà hàng',services:'So sánh dịch vụ'}[view.tab]||'Lịch trình'}
+function tabDescription(){return{schedule:'Sắp xếp từng mốc thời gian để ngày trọng đại diễn ra thật suôn sẻ.',todo:'Theo dõi tiến độ chuẩn bị, người phụ trách và thời hạn công việc.',budget:'Quản lý dự trù, chi phí thực tế và những khoản tiền đã thanh toán.',guests:'Quản lý nhóm khách, xác nhận tham dự và sắp xếp bàn tiệc.',restaurant:'So sánh nhà hàng tham khảo cho từng bên, chọn dịch vụ và ước tính chi phí tiệc.',services:'So sánh giá các đơn vị cung cấp theo từng dịch vụ, chọn đơn vị dự kiến và xem tổng chi phí.'}[view.tab]}
+/* mobile: thanh đáy hẹp nên tên dài dùng nhãn ngắn (short), aria-label vẫn đủ tên. */
+function nav(mobile=false){return[['schedule','Lịch trình','calendar'],['todo','To-do','listCheck'],['guests','Khách mời','users'],['budget','Ngân sách','wallet'],['restaurant','Nhà hàng','restaurant'],['services','So sánh dịch vụ','compare','Dịch vụ']].map(([key,label,ic,short])=>`<button class="nav-btn ${view.tab===key?'active':''}" data-action="tab" data-key="${key}" aria-current="${view.tab===key?'page':'false'}"${mobile&&short?` aria-label="${label}"`:''}>${ico(ic)} ${mobile&&short?short:label}</button>`).join('')}
 function layout(body){
  const days=state.meta.weddingDate?Math.round((new Date(state.meta.weddingDate+'T12:00:00')-new Date(today()+'T12:00:00'))/86400000):NaN;
  const syncError=(syncRole==='follower'?syncStatusError:sheetStore.error)||syncStatus.startsWith('Không tải được');
@@ -289,13 +291,13 @@ function layout(body){
  <header class="topbar"><div class="brand"><div class="brand-mark">${ico('heart')}</div><div class="brand-text"><div class="brand-title">Kế hoạch đám cưới</div><div class="brand-sub">${e(state.meta.groom)} &amp; ${e(state.meta.bride)}</div></div></div>
  <nav class="nav" aria-label="Điều hướng chính">${nav()}</nav>
  <div class="top-actions"><span id="save-status" data-sync-status role="status" aria-atomic="true" class="save-caption ${syncError?'sync-error':''}">${e(syncStatus)}</span>${btn(ico('edit')+`<span class="quick-profile-copy">Sửa tên và ngày cưới</span>`,'wedding-info','btn quick-profile',`aria-label="Sửa tên cô dâu, chú rể và ngày cưới" title="Sửa tên và ngày cưới"`)}${btn(ico('settings')+'<span class="quick-profile-copy">Cài đặt</span>','settings','btn quick-profile','aria-label="Cài đặt: thông tin, nội dung mẫu, đồng bộ và sao lưu" title="Cài đặt: thông tin, nội dung mẫu, đồng bộ và sao lưu"')}</div></header>
- <nav class="mobile-nav" aria-label="Điều hướng điện thoại">${nav()}</nav>
+ <nav class="mobile-nav" aria-label="Điều hướng điện thoại">${nav(true)}</nav>
  <section class="masthead"><div><h1>${tabTitle()}</h1><p>${tabDescription()}</p></div><div class="head-actions"><span class="date-pill">${ico('calendar')} ${e(weddingText(state.meta.weddingDate))} ${Number.isFinite(days)?`· ${days>=0?`còn ${days} ngày`:`đã qua ${-days} ngày`}`:''}</span></div></section><div data-sync-status role="status" aria-atomic="true" class="mobile-sync-status ${syncError?'sync-error':''}">${e(syncStatus)}</div>
  ${body}<footer class="footer">${syncRole==='follower'?'Đang lưu trên trình duyệt · Tab khác gửi thay đổi lên Google Sheets':sheetStore.connected?'Tự đồng bộ Google Sheets theo từng dòng · Dữ liệu máy được lưu để dự phòng':sheetStore.configured()?'Đang lưu trên trình duyệt · Chờ Google Sheets hoạt động trở lại':'Đang lưu trên trình duyệt · Cần triển khai Apps Script để đồng bộ'} · Có thể xuất bản sao lưu JSON</footer></div>`;
 }
 function empty(icon,title,description,action,label){return `<div class="empty">${ico(icon)}<h3>${title}</h3><p>${description}</p>${action?btn(ico('plus')+' '+label,action,'btn soft'):''}</div>`}
 function metric(label,number,sub,ic,tone='info'){return `<div class="metric tone-${tone}"><div class="metric-label">${ico(ic)}${label}</div><div class="metric-value">${number}</div><div class="metric-sub">${sub}</div></div>`}
-function render(){let html;switch(view.tab){case 'schedule':html=renderSchedule();break;case 'todo':html=renderTodos();break;case 'budget':html=renderBudget();break;case 'guests':html=renderGuests();break;case 'restaurant':html=renderRestaurants();break;default:html=renderSchedule()};layout(html);try{localStorage.setItem(VIEW_KEY,TABS.includes(view.tab)?view.tab:'schedule')}catch{}}
+function render(){let html;switch(view.tab){case 'schedule':html=renderSchedule();break;case 'todo':html=renderTodos();break;case 'budget':html=renderBudget();break;case 'guests':html=renderGuests();break;case 'restaurant':html=renderRestaurants();break;case 'services':html=renderServices();break;default:html=renderSchedule()};layout(html);try{localStorage.setItem(VIEW_KEY,TABS.includes(view.tab)?view.tab:'schedule')}catch{}}
 /* ---------------- Lịch trình ---------------- */
 function scheduleMetrics(){const all=state.schedule,done=all.filter(x=>x.status==='done').length,dates=new Set(all.map(x=>x.date).filter(Boolean));return {all,done,dates,upcoming:all.filter(x=>x.date>=today()&&x.status!=='done').length}}
 function renderSchedule(){
@@ -506,7 +508,7 @@ function seatClear(groupId,guestId){
 /* Giá trị từ Sheet sai định dạng ngày/giờ hiện thành ô chữ: ô date/time sẽ để trống và xóa mất giá trị khi lưu. */
 const DATE_RE=/^\d{4}-\d{2}-\d{2}$/,TIME_RE=/^\d{2}:\d{2}$/;
 const fieldType=(type,value)=>{const v=val(value);return (type==='date'&&v&&!DATE_RE.test(v))||(type==='time'&&v&&!TIME_RE.test(v))?'text':type};
-const inp=(name,label,value='',type='text',options={})=>`<div class="field-wrap ${options.wide?'wide':''}"><label class="label" for="f-${e(name)}">${e(label)}${options.required?' *':''}</label><input id="f-${e(name)}" class="field" name="${e(name)}" type="${e(fieldType(type,value))}" value="${e(value)}" ${['text','tel'].includes(fieldType(type,value))?'maxlength="500"':''} ${options.required?'required':''} ${options.min!=null?`min="${options.min}"`:''} ${options.max!=null?`max="${options.max}"`:''} ${options.step?`step="${e(options.step)}"`:''} ${options.placeholder?`placeholder="${e(options.placeholder)}"`:''}/>${options.help?`<div class="help">${e(options.help)}</div>`:''}</div>`;
+const inp=(name,label,value='',type='text',options={})=>`<div class="field-wrap ${options.wide?'wide':''}"><label class="label" for="f-${e(name)}">${e(label)}${options.required?' *':''}</label><input id="f-${e(name)}" class="field" name="${e(name)}" type="${e(fieldType(type,value))}" value="${e(value)}" ${['text','tel'].includes(fieldType(type,value))?'maxlength="500"':''} ${options.required?'required':''} ${options.min!=null?`min="${options.min}"`:''} ${options.max!=null?`max="${options.max}"`:''} ${options.step?`step="${e(options.step)}"`:''} ${options.mode?`inputmode="${e(options.mode)}"`:''} ${options.placeholder?`placeholder="${e(options.placeholder)}"`:''}/>${options.help?`<div class="help">${e(options.help)}</div>`:''}</div>`;
 /* Giá trị lạ hay ô trống (vd. gõ tay trên Sheet) được thêm vào danh sách: không bị đổi thành lựa chọn đầu tiên khi lưu. */
 const withCurrent=(opts,value)=>{const v=val(value);return opts.some(([o])=>String(o)===v)?opts:v?[...opts,[v,v]]:[['','—'],...opts]};
 const sel=(name,label,value,opts,wide=false)=>`<div class="field-wrap ${wide?'wide':''}"><label for="f-${e(name)}" class="label">${e(label)}</label><select id="f-${e(name)}" name="${e(name)}" class="field">${escOpt(withCurrent(opts,value),val(value))}</select></div>`;
@@ -639,10 +641,14 @@ function parseGuestLine(line){
 }
 const readForm=form=>Object.fromEntries(new FormData(form).entries());
 async function submitForm(ev){
- ev.preventDefault();const f=ev.target,kind=f.dataset.form,oldId=f.dataset.id||'',data=readForm(f);
+ ev.preventDefault();const f=ev.target,kind=f.dataset.form,oldId=f.dataset.id||'',data=readForm(f);let focusAfter='';
  try{
   if(kind.startsWith('rest')){submitRestaurantForm(kind,oldId,data);closeModal();return}
-  if(kind==='schedule'){
+  if(kind==='service-type'){
+   focusAfter=submitServiceType(oldId,data);
+  }else if(kind==='vendor'){
+   focusAfter=submitVendor(f,oldId,data);
+  }else if(kind==='schedule'){
    if(TIME_RE.test(data.start)&&TIME_RE.test(data.end)&&data.end<data.start){toast('Giờ kết thúc phải sau giờ bắt đầu.',true);return}
    const prev=findById(state.schedule,oldId),tasks=(data.taskLines||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean).map(title=>{const old=(prev?.tasks||[]).find(t=>t.title===title);return old?{...old}:{id:id(),title,done:false}});const {taskLines,...fields}=data;const next={...(prev||{}),...fields,id:oldId||id(),tasks,major:data.major==='yes'};if(oldId){const idx=state.schedule.findIndex(x=>x.id===oldId);if(idx>=0)state.schedule[idx]=next}else state.schedule.push(next);
   }else if(kind==='todo'){
@@ -691,8 +697,8 @@ async function submitForm(ev){
    else rows=readCSV(await file.text());
    const count=importGuestRows(rows,data.groupId);toast(`Đã nhập ${count} khách từ ${file.name}.`);
   }
-  closeModal();update(true,{allowDelete:kind!=='import-json'});
- }catch(ex){toast(ex.message||'Không thể xử lý biểu mẫu.',true);if(!String(kind).startsWith('rest'))console.error(ex)}
+  closeModal();update(true,{allowDelete:kind!=='import-json'});if(focusAfter)focusSvc(focusAfter);
+ }catch(ex){toast(ex.message||'Không thể xử lý biểu mẫu.',true);if(!ex.soft&&!String(kind).startsWith('rest'))console.error(ex)}
 }
 /* ---------------- Nhà hàng ---------------- */
 /* Mọi thao tác ở đây chỉ sửa bản nháp (editDraft); chỉ nút "Lưu dịch vụ nhà hàng" mới sinh lệnh lên Sheet. */
@@ -786,6 +792,170 @@ function setSvcSelected(svcId,want){
  const s=restaurantDraft().restaurantServices.find(x=>x.id===svcId);if(!s||!!s.selected===want)return;
  editDraft(d=>Rest.setSelected(d,svcId,want));toast(`${want?'Đã chọn':'Đã bỏ chọn'} “${s.name||'dịch vụ'}”.`);
  $(`[data-action="svc-toggle"][data-id="${CSS.escape(svcId)}"]`)?.focus();
+}
+/* ---------------- So sánh dịch vụ ---------------- */
+/* Không có bản nháp: mỗi thao tác sửa state rồi update() (lệnh theo ID, như To-do). Logic tính tiền ở services.js;
+ * chỉ dựng đơn vị và dịch vụ con của dịch vụ đang chọn. Popup: lỗi nhập ném soft() để giữ popup và chữ đang gõ. */
+const SVC_SORTS=[['default','Mặc định'],['price-asc','Giá thấp đến cao'],['price-desc','Giá cao đến thấp'],['rating-desc','Đánh giá cao']];
+const soft=message=>Object.assign(Error(message),{soft:true});
+const nl=v=>String(v==null?'':v).replace(/\r\n?/g,'\n');
+const nameOf=x=>x.name||'Chưa đặt tên';
+const byOrder=(a,b)=>(Number(a.order)||0)-(Number(b.order)||0);
+const attrSel=(action,id0)=>`[data-action="${action}"][data-id="${CSS.escape(id0)}"]`;
+const focusSvc=(...sels)=>{for(const s of sels){const el=s&&$(s);if(el){el.focus();return}}};
+function svcCurrentType(){
+ const types=state.serviceTypes;
+ if(!types.some(t=>t.id===view.serviceTypeId)){view.serviceTypeId=types[0]?types[0].id:'';view.vendorSearch=''}
+ return types.find(t=>t.id===view.serviceTypeId)||null;
+}
+function svcCostSection(sum){
+ const {total,rows,decidedCount}=sum,unpriced=rows.reduce((n,r)=>n+r.unpriced,0),max=Math.max(0,...rows.map(r=>r.cost));
+ const all=rows.length&&decidedCount===rows.length;
+ const metrics=`<div class="cmp-metrics">${metric('Chi phí tổng',currency(total),'Tổng giá các đơn vị dự kiến chọn','wallet','info')}${metric('Dịch vụ đã có đơn vị',`${decidedCount}/${rows.length}`,all?'Mọi dịch vụ đã có đơn vị':rows.length?'Còn dịch vụ chưa chọn được đơn vị':'Chưa có dịch vụ nào','checkCircle',all?'good':rows.length?'wait':'neutral')}${unpriced?metric('Đơn vị chưa có giá',String(unpriced),'Đã chọn nhưng chưa có giá, đang tính là 0 đ','alert','wait'):''}</div>`;
+ const donut=Charts.donut(rows.filter(r=>r.cost>0).map(r=>({label:nameOf(r),value:r.cost})),{fmt:miniMoney,ariaLabel:'Cơ cấu chi phí theo dịch vụ',centerValue:miniMoney(total),centerLabel:'Tổng'});
+ const list=rows.map(r=>{const w=max?Math.round(r.cost/max*1000)/10:0,val=r.chosenCount===0?'<span class="status neutral">Chưa chọn đơn vị</span>':r.cost>0?`<b class="money">${currency(r.cost)}</b>`:'<span class="status orange">Đã chọn, chưa có giá</span>';
+  return `<li class="cmp-cost-row"><span class="cmp-cost-name">${e(nameOf(r))}</span><span class="cmp-cost-val">${val}</span><span class="hbar-track" aria-hidden="true"><span class="hbar-fill s0" style="width:${w}%"></span></span></li>`}).join('');
+ const body=rows.length?`<div class="cmp-cost-body"><div class="cmp-donut">${donut||'<p class="small-text cmp-note">Chưa có chi phí nào để vẽ biểu đồ. Chọn đơn vị có giá ở từng dịch vụ bên dưới.</p>'}</div><ul class="cmp-cost-list" aria-label="Chi phí theo từng dịch vụ">${list}</ul></div>`:'<p class="small-text cmp-note">Chưa có dịch vụ nào để tính chi phí. Thêm dịch vụ ở phần bên dưới.</p>';
+ return `<section class="panel" aria-labelledby="cmp-cost-h"><div class="panel-head"><div><h2 id="cmp-cost-h">Chi phí</h2><p>Chi phí của mỗi dịch vụ là tổng giá các đơn vị đã chọn.</p></div></div><div class="panel-body">${metrics}${body}</div></section>`;
+}
+function svcTypesSection(sum,cur){
+ const by=new Map(sum.rows.map(r=>[r.id,r]));
+ const cards=state.serviceTypes.map(t=>{
+  const r=by.get(t.id)||{vendorCount:0,chosenCount:0,cost:0},on=!!cur&&t.id===cur.id,nm=nameOf(t),
+   cost=r.chosenCount===0?'<span class="cmp-type-cost muted">Chưa chọn đơn vị</span>':`<span class="cmp-type-cost">${r.cost>0?currency(r.cost):'Chưa có giá'}</span>`;
+  return `<div class="cmp-type ${on?'active':''}"><button type="button" class="cmp-type-main" data-action="stype-view" data-id="${e(t.id)}" aria-pressed="${on}"><span class="cmp-type-name">${e(nm)}</span><span class="cmp-type-sub">${r.vendorCount} đơn vị · ${r.chosenCount} đã chọn</span>${cost}${on?`<span class="status blue">${ico('check')} Đang xem</span>`:''}</button><div class="cmp-type-tools">${btn(ico('edit')+' Sửa','stype-edit','btn small ghost',`data-id="${e(t.id)}" aria-label="Sửa dịch vụ ${e(nm)}"`)}${btn(ico('trash')+' Xóa','stype-delete','btn small ghost danger',`data-id="${e(t.id)}" aria-label="Xóa dịch vụ ${e(nm)}"`)}</div></div>`}).join('');
+ const body=state.serviceTypes.length?`<div class="cmp-types">${cards}</div>`:empty('clipboard','Chưa có dịch vụ nào','Thêm dịch vụ (ví dụ: Chụp ảnh, Trang điểm, Hoa cưới), sau đó thêm các đơn vị cung cấp để so sánh giá.','stype-new','Thêm dịch vụ');
+ return `<section class="panel" aria-labelledby="cmp-types-h"><div class="panel-head"><div><h2 id="cmp-types-h">Các dịch vụ</h2><p>Bấm vào một dịch vụ để xem các đơn vị cung cấp của dịch vụ đó.</p></div>${btn(ico('plus')+' Thêm dịch vụ','stype-new','btn primary small')}</div><div class="panel-body">${body}</div></section>`;
+}
+function svcVendorCard(en,chosen){
+ const v=en.vendor,p=en.price,nm=nameOf(v),link=v.link?Svc.normalizeLink(v.link):null,n=en.items.length;
+ const price=p.value==null?'<div class="cmp-price none"><span class="cmp-price-label">Giá tổng</span><span class="cmp-price-value">Chưa có giá</span></div>':`<div class="cmp-price"><span class="cmp-price-label">Giá tổng</span><b class="cmp-price-value money">${currency(p.value)}</b>${p.source==='items'?'<span class="fine">Cộng từ các dịch vụ con</span>':''}${p.mismatch?`<span class="status orange cmp-mismatch">${ico('alert')} Tổng chi tiết: ${currency(p.itemsTotal)}</span>`:''}</div>`;
+ const dd=(k,x)=>x?`<div><dt>${k}</dt><dd>${x}</dd></div>`:'';
+ const linkHtml=!v.link?'':link.safe?`<a href="${e(link.url)}" target="_blank" rel="noopener noreferrer">${e(v.link)}</a>`:`<span>${e(v.link)}</span> <span class="fine">(không phải link http/https nên không mở được)</span>`;
+ const rating=v.rating?`<span class="cmp-rating"><span aria-hidden="true">${'★'.repeat(v.rating)}${'☆'.repeat(5-v.rating)}</span> ${v.rating}/5 sao</span>`:'<span class="fine">Chưa đánh giá</span>';
+ const li=en.items.map(i=>`<li><span class="cmp-item-name">${e(nameOf(i))}</span><span class="cmp-item-price">${i.price===''?'Chưa có giá':currency(i.price)}</span></li>`).join('');
+ const items=!n?'':n>5?`<details class="cmp-items"><summary>Dịch vụ con (${n})</summary><ul>${li}</ul></details>`:`<div class="cmp-items"><h5>Dịch vụ con (${n})</h5><ul>${li}</ul></div>`;
+ return `<article class="cmp-vendor ${chosen?'is-chosen':''}" data-vendor="${e(v.id)}"><div class="cmp-vendor-head"><div class="cmp-vendor-title"><h4>${e(nm)}</h4>${rating}</div>${price}</div>
+  <dl class="cmp-vendor-info">${dd('Địa chỉ',e(v.address))}${dd('Số điện thoại',v.phone?phoneLinks(v.phone):'')}${dd('Link',linkHtml)}${dd('Ghi chú',e(v.note))}</dl>${items}
+  <div class="cmp-vendor-tools">${btn(chosen?ico('undo')+' Bỏ chọn':ico('check')+' Chọn đơn vị này','vendor-choose',`btn small${chosen?'':' primary'}`,`data-id="${e(v.id)}" aria-label="${chosen?'Bỏ chọn':'Chọn'} đơn vị ${e(nm)}"`)}<span class="toolbar-space"></span>${btn(ico('edit')+' Sửa','vendor-edit','btn small ghost',`data-id="${e(v.id)}" aria-label="Sửa đơn vị ${e(nm)}"`)}${btn(ico('trash')+' Xóa','vendor-delete','btn small ghost danger',`data-id="${e(v.id)}" aria-label="Xóa đơn vị ${e(nm)}"`)}</div></article>`;
+}
+function svcVendorsSection(cur){
+ const head=`<div class="panel-head"><div><h2 id="cmp-vendors-h">Đơn vị cung cấp</h2><p id="cmp-vendors-hint">${cur?`Dịch vụ đang xem: <b>${e(nameOf(cur))}</b>`:'Chọn hoặc thêm một dịch vụ trước khi thêm đơn vị.'}</p></div>${btn(ico('plus')+' Thêm đơn vị','vendor-new','btn primary small',cur?'':'disabled aria-describedby="cmp-vendors-hint"')}</div>`;
+ if(!cur)return `<section class="panel" aria-labelledby="cmp-vendors-h">${head}<div class="panel-body">${empty('list','Chưa có dịch vụ nào','Thêm dịch vụ ở phần trên, sau đó thêm đơn vị cung cấp để so sánh giá.')}</div></section>`;
+ const L=Svc.list(cur.id,state.vendors,state.vendorItems,{search:view.vendorSearch,sort:view.vendorSort}),nm=nameOf(cur);
+ const chosenBox=`<section class="cmp-chosen" aria-labelledby="cmp-chosen-h"><div class="cmp-group-head"><h3 id="cmp-chosen-h">Đơn vị dự kiến chọn</h3><span class="status ${L.chosen.length?'green':'neutral'}">${L.chosen.length} đơn vị</span></div>${L.chosen.length?`<div class="cmp-vendor-list">${L.chosen.map(en=>svcVendorCard(en,true)).join('')}</div>`:`<p class="small-text cmp-note">Dịch vụ ${e(nm)} chưa chọn được đơn vị.</p>`}${L.chosen.length>=2?`<p class="cmp-chosen-total"><span>Tổng chi phí dịch vụ ${e(nm)}</span><b class="money">${currency(L.chosenTotal)}</b></p>`:''}${L.chosenUnpriced?`<p class="small-text cmp-warn">${ico('alert')} ${L.chosenUnpriced} đơn vị đã chọn chưa có giá, đang tính là 0 đ.</p>`:''}</section>`;
+ let others;
+ if(!L.otherCount)others=L.chosen.length?'<p class="small-text cmp-note">Không còn đơn vị nào khác.</p>':empty('list',`Chưa có đơn vị nào cho ${e(nm)}`,'Thêm các đơn vị cung cấp để so sánh giá, rồi chọn đơn vị phù hợp.','vendor-new','Thêm đơn vị');
+ else others=`<div class="cmp-group-head"><h3>Các đơn vị khác</h3><span class="status neutral">${L.others.length===L.otherCount?L.otherCount:`${L.others.length}/${L.otherCount}`} đơn vị</span></div>
+  <div class="panel-toolbar cmp-toolbar"><div class="search">${ico('search')}<input type="search" data-filter="vendorSearch" value="${e(view.vendorSearch)}" placeholder="Tìm theo tên đơn vị" aria-label="Tìm đơn vị theo tên" autocomplete="off"/></div><select class="field sm" data-filter="vendorSort" aria-label="Sắp xếp đơn vị">${escOpt(SVC_SORTS,view.vendorSort)}</select></div>
+  ${L.others.length?`<div class="cmp-vendor-list">${L.others.map(en=>svcVendorCard(en,false)).join('')}</div>`:`<div class="empty cmp-nomatch"><h3>Không có đơn vị nào khớp “${e(view.vendorSearch)}”</h3>${btn('Xóa tìm kiếm','vendor-clear-search','btn small')}</div>`}`;
+ return `<section class="panel" aria-labelledby="cmp-vendors-h">${head}<div class="panel-body cmp-vendors">${chosenBox}<div class="cmp-others">${others}</div></div></section>`;
+}
+function renderServices(){
+ const sum=Svc.summary(state.serviceTypes,state.vendors,state.vendorItems),cur=svcCurrentType();
+ return `<div class="cmp">${svcCostSection(sum)}${svcTypesSection(sum,cur)}${svcVendorsSection(cur)}</div>`;
+}
+/* Popup */
+const itemRow=(it={},n=1)=>`<div class="cmp-item-row" data-item-row data-id="${e(it.id||'')}"><input class="field" data-item-name type="text" maxlength="200" value="${e(it.name||'')}" placeholder="Tên dịch vụ con" aria-label="Tên dịch vụ con ${n}"/><input class="field" data-item-price type="text" inputmode="numeric" value="${e(it.price??'')}" placeholder="Giá (VND), có thể bỏ trống" aria-label="Giá dịch vụ con ${n} (VND)"/>${btn(ico('trash'),'item-del','icon-btn small danger',`aria-label="Xóa dịch vụ con ${n}" title="Xóa dòng này"`)}</div>`;
+function openServiceType(id0){
+ const x=id0?state.serviceTypes.find(t=>t.id===id0):{name:'',note:''};
+ if(!x){toast('Dịch vụ này không còn nữa (có thể đã bị xóa ở máy khác).',true);return}
+ showModal(id0?'Sửa dịch vụ':'Thêm dịch vụ','Mỗi dịch vụ là một nhóm để so sánh các đơn vị cung cấp, ví dụ Chụp ảnh hoặc Hoa cưới.',
+ inp('name','Tên dịch vụ',x.name,'text',{required:true,wide:true,placeholder:'VD: Chụp ảnh cưới'})+txt('note','Ghi chú',x.note,'',2000),'service-type',id0||'');
+}
+function openVendor(id0){
+ const old=id0?state.vendors.find(v=>v.id===id0):null;
+ if(id0&&!old){toast('Đơn vị này không còn nữa (có thể đã bị xóa ở máy khác).',true);return}
+ if(!old&&!svcCurrentType()){toast('Hãy chọn một dịch vụ trước khi thêm đơn vị.',true);return}
+ const x=old||{typeId:view.serviceTypeId,name:'',address:'',phone:'',link:'',total:'',rating:'',note:''};
+ const its=old?state.vendorItems.filter(i=>i.vendorId===old.id).sort(byOrder):[{}];
+ const itemsBox=`<div class="field-wrap wide cmp-items-edit"><div class="label" id="items-label">Dịch vụ con (không bắt buộc)</div><div id="item-list" role="group" aria-labelledby="items-label">${its.map((it,i)=>itemRow(it,i+1)).join('')}</div><div class="cmp-items-foot">${btn(ico('plus')+' Thêm dịch vụ con','item-add','btn small')}<span class="fine" id="item-sum" aria-live="polite"></span></div><div class="help">Dòng để trống cả tên và giá sẽ được bỏ qua. Giá có thể nhập hoặc để trống.</div></div>`;
+ showModal(id0?'Sửa đơn vị cung cấp':'Thêm đơn vị cung cấp','Đơn vị thuộc một dịch vụ; giá tổng hiển thị nổi bật để dễ so sánh.',
+ inp('name','Tên đơn vị',x.name,'text',{required:true,wide:true})+sel('typeId','Loại dịch vụ',x.typeId,state.serviceTypes.map(t=>[t.id,nameOf(t)]),true)+inp('address','Địa chỉ',x.address,'text',{wide:true})+inp('phone','Số điện thoại',x.phone,'tel')+inp('link','Link (website, Facebook...)',x.link,'text',{placeholder:'VD: https://...'})+inp('total','Giá tiền tổng (VND)',x.total,'text',{mode:'numeric',help:'Chỉ nhập số. Để trống thì lấy tổng các dịch vụ con có giá.'})+sel('rating','Đánh giá',x.rating,[['','Chưa đánh giá'],...[1,2,3,4,5].map(n=>[String(n),`${n} sao`])])+itemsBox+txt('note','Ghi chú',x.note,'',2000),
+ 'vendor',id0||'',true);
+ updateItemSum();
+}
+const itemRowsEl=()=>$$('#editor-form [data-item-row]');
+function renumberItems(){itemRowsEl().forEach((r,i)=>{const n=i+1;r.querySelector('[data-item-name]')?.setAttribute('aria-label',`Tên dịch vụ con ${n}`);r.querySelector('[data-item-price]')?.setAttribute('aria-label',`Giá dịch vụ con ${n} (VND)`);r.querySelector('[data-action="item-del"]')?.setAttribute('aria-label',`Xóa dịch vụ con ${n}`)})}
+function updateItemSum(){
+ const out=$('#item-sum');if(!out)return;
+ let sum=0,count=0;for(const r of itemRowsEl()){const m=Svc.parseMoney(r.querySelector('[data-item-price]')?.value);if(m.ok&&m.value!==''){sum+=m.value;count++}}
+ const t=Svc.parseMoney($('#f-total')?.value);
+ out.textContent=count?`Tổng các dịch vụ con: ${currency(sum)}${t.ok&&t.value!==''&&t.value!==sum?' (khác Giá tiền tổng đã nhập)':''}`:'Chưa có giá dịch vụ con nào.';
+}
+function addItemRow(){const list=$('#item-list');if(!list||!list.insertAdjacentHTML)return;list.insertAdjacentHTML('beforeend',itemRow({},itemRowsEl().length+1));renumberItems();list.lastElementChild?.querySelector('[data-item-name]')?.focus();updateItemSum()}
+function delItemRow(el){
+ const row=el.closest?.('[data-item-row]');if(!row)return;
+ const near=row.nextElementSibling||row.previousElementSibling;row.remove();renumberItems();updateItemSum();
+ (near?.querySelector('[data-item-name]')||$('[data-action="item-add"]'))?.focus();
+}
+/* Dòng dịch vụ con đọc thẳng từ DOM của form (readForm bỏ ô trùng tên): [{id, name, price}] theo thứ tự trên màn hình. */
+const readItemRows=f=>Array.from(f.querySelectorAll?f.querySelectorAll('[data-item-row]'):[]).map(r=>({id:r.dataset?.id||'',name:r.querySelector('[data-item-name]')?.value??'',price:r.querySelector('[data-item-price]')?.value??''}));
+function submitServiceType(oldId,data){
+ const name=String(data.name||'').trim();if(!name)throw soft('Hãy nhập tên dịch vụ.');
+ const note=nl(data.note);let t;
+ if(oldId){
+  t=state.serviceTypes.find(x=>x.id===oldId);
+  if(!t)throw soft('Dịch vụ này đã bị xóa ở máy khác nên không lưu được. Nội dung bạn nhập vẫn còn ở đây; hãy đóng cửa sổ rồi thêm lại dịch vụ nếu cần.');
+  t.name=name;t.note=note;
+ }else{
+  t={id:id(),name,note,order:Svc.nextOrder(state.serviceTypes)};state.serviceTypes.push(t);view.serviceTypeId=t.id;view.vendorSearch='';
+  toast(`Đã thêm dịch vụ “${name}”.`);
+ }
+ return attrSel('stype-view',t.id);
+}
+function submitVendor(f,oldId,data){
+ const name=String(data.name||'').trim();if(!name)throw soft('Hãy nhập tên đơn vị.');
+ const prev=oldId?state.vendors.find(v=>v.id===oldId):null;
+ if(oldId&&!prev)throw soft('Đơn vị này đã bị xóa ở máy khác nên không lưu được. Nội dung bạn nhập vẫn còn ở đây; hãy đóng cửa sổ rồi thêm lại đơn vị nếu cần.');
+ const type=state.serviceTypes.find(t=>t.id===data.typeId);
+ if(!type)throw soft('Dịch vụ đã chọn không còn nữa (có thể đã bị xóa ở máy khác). Hãy chọn dịch vụ khác ở ô Loại dịch vụ.');
+ const total=Svc.parseMoney(data.total);if(!total.ok)throw soft('Giá tiền tổng không hợp lệ: chỉ nhập số từ 0 trở lên.');
+ const rateText=String(data.rating??'').trim(),rating=rateText===''?'':Number(rateText);
+ if(rating!==''&&!(Number.isInteger(rating)&&rating>=1&&rating<=5))throw soft('Đánh giá phải từ 1 đến 5 sao.');
+ const rawLink=String(data.link||'').trim();let link=rawLink;
+ if(rawLink&&!(prev&&rawLink===prev.link)){const n=Svc.normalizeLink(rawLink);if(!n.safe)throw soft('Link không hợp lệ: chỉ nhận địa chỉ http:// hoặc https://.');link=n.url}
+ const parsed=[];
+ readItemRows(f).forEach((r,i)=>{
+  const {items,errors}=Svc.parseItemRows([r]);
+  if(errors.length){const field=errors[0].field==='price'?'[data-item-price]':'[data-item-name]';f.querySelectorAll?.('[data-item-row]')[i]?.querySelector(field)?.focus();throw soft(errors[0].message.replace(/^Dòng \d+/,`Dịch vụ con ${i+1}`))}
+  if(items[0])parsed.push({id:r.id,...items[0]});
+ });
+ const fields={name,address:String(data.address||'').trim(),phone:String(data.phone||'').trim(),link,total:total.value,rating,note:nl(data.note)};
+ const moved=!!prev&&prev.typeId!==type.id;let v;
+ if(prev){v=prev;const order=moved?Svc.nextOrder(state.vendors,'typeId',type.id):prev.order;Object.assign(v,fields,{typeId:type.id,order});if(moved)v.chosen=false}
+ else{v={id:id(),typeId:type.id,...fields,chosen:false,order:Svc.nextOrder(state.vendors,'typeId',type.id)};state.vendors.push(v)}
+ // Dòng con: giữ ID cũ (sửa không đổi gì thì không sinh lệnh), dòng mới lấy order sau cùng, dòng bị bỏ khỏi popup thì xóa.
+ const known=new Map(state.vendorItems.filter(i=>i.vendorId===v.id).map(i=>[i.id,i]));let ord=Svc.nextOrder(state.vendorItems,'vendorId',v.id);
+ const next=parsed.map(p=>{const o=p.id&&known.get(p.id);return o?{...o,name:p.name,price:p.price}:{id:id(),vendorId:v.id,name:p.name,price:p.price,order:ord++}});
+ state.vendorItems=[...state.vendorItems.filter(i=>i.vendorId!==v.id),...next];
+ if(!prev||moved){if(view.serviceTypeId!==type.id)view.vendorSearch='';view.serviceTypeId=type.id}
+ if(!prev)view.vendorSearch='';
+ if(moved)toast(`Đã chuyển “${name}” sang dịch vụ “${nameOf(type)}”. Đơn vị này được bỏ khỏi danh sách dự kiến chọn.`);
+ else toast(prev?`Đã lưu đơn vị “${name}”.`:`Đã thêm đơn vị “${name}”.`);
+ return attrSel('vendor-edit',v.id);
+}
+function deleteServiceType(tid){
+ const t=state.serviceTypes.find(x=>x.id===tid);if(!t)return;
+ const nm=nameOf(t),vs=state.vendors.filter(v=>v.typeId===tid),ids=new Set(vs.map(v=>v.id));
+ if(!window.confirm(`Xóa dịch vụ "${nm}"?\n\nDịch vụ này sẽ mất khỏi danh sách.`))return;
+ if(!window.confirm(vs.length?`Xóa luôn ${vs.length} đơn vị cung cấp của dịch vụ "${nm}" (kể cả các dịch vụ con và giá)?\n\nDữ liệu này bị xóa khỏi Google Sheets và không khôi phục được (trừ khi đã sao lưu JSON).`:`Dịch vụ "${nm}" chưa có đơn vị cung cấp nào. Xóa khỏi Google Sheets và không khôi phục được (trừ khi đã sao lưu JSON)?`))return;
+ state.vendorItems=state.vendorItems.filter(i=>!ids.has(i.vendorId));state.vendors=state.vendors.filter(v=>v.typeId!==tid);state.serviceTypes=state.serviceTypes.filter(x=>x.id!==tid);
+ update();toast(`Đã xóa dịch vụ "${nm}"${vs.length?` và ${vs.length} đơn vị cung cấp`:''}.`);
+ focusSvc('[data-action="stype-view"][aria-pressed="true"]','[data-action="stype-new"]');
+}
+function deleteVendor(vid){
+ const v=state.vendors.find(x=>x.id===vid);if(!v)return;
+ const nm=nameOf(v),n=state.vendorItems.filter(i=>i.vendorId===vid).length,order=$$('[data-action="vendor-choose"]').map(b=>b.dataset.id),at=order.indexOf(vid),near=order[at+1]??order[at-1];
+ if(!window.confirm(`Xóa đơn vị "${nm}"${n?` cùng ${n} dịch vụ con`:''}?\n\nDữ liệu này bị xóa khỏi Google Sheets và không khôi phục được (trừ khi đã sao lưu JSON).`))return;
+ state.vendorItems=state.vendorItems.filter(i=>i.vendorId!==vid);state.vendors=state.vendors.filter(x=>x.id!==vid);
+ update();toast(`Đã xóa đơn vị "${nm}".`);
+ focusSvc(near&&attrSel('vendor-choose',near),'[data-action="vendor-new"]:not([disabled])');
+}
+function chooseVendor(vid){
+ const v=state.vendors.find(x=>x.id===vid);if(!v)return;
+ v.chosen=!v.chosen;update();toast(v.chosen?`Đã chọn “${nameOf(v)}” làm đơn vị dự kiến.`:`Đã bỏ chọn “${nameOf(v)}”.`);
+ focusSvc(attrSel('vendor-choose',vid));
 }
 /* ---------------- Ghi/đọc dữ liệu và Excel ---------------- */
 function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500)}
@@ -944,6 +1114,17 @@ function handleAction(act,el){
    toast(`Đã xóa dịch vụ "${s.name||'Chưa đặt tên'}" khỏi bản nháp. Bấm "Lưu dịch vụ nhà hàng" để xóa hẳn trên Google Sheets.`);
    ($(near?`[data-action="svc-toggle"][data-id="${CSS.escape(near)}"]`:'[data-action="svc-new"]')||$('[data-action="svc-new"]'))?.focus()}break}
   case 'restaurant-discard':discardRestaurantDraft();break;
+  case 'stype-view':if(state.serviceTypes.some(t=>t.id===targetId)){if(view.serviceTypeId!==targetId)view.vendorSearch='';view.serviceTypeId=targetId;render();focusSvc(attrSel('stype-view',targetId))}break;
+  case 'stype-new':openServiceType();break;
+  case 'stype-edit':openServiceType(targetId);break;
+  case 'stype-delete':deleteServiceType(targetId);break;
+  case 'vendor-new':openVendor();break;
+  case 'vendor-edit':openVendor(targetId);break;
+  case 'vendor-delete':deleteVendor(targetId);break;
+  case 'vendor-choose':chooseVendor(targetId);break;
+  case 'vendor-clear-search':view.vendorSearch='';render();focusSvc('[data-filter="vendorSearch"]','[data-action="vendor-new"]');break;
+  case 'item-add':addItemRow();break;
+  case 'item-del':delItemRow(el);break;
   case 'budget-target':openBudgetTarget();break;
   case 'close-modal':closeModal();break;
   case 'new-schedule':openSchedule();break;
@@ -1011,7 +1192,7 @@ document.addEventListener('click',ev=>{
 });
 document.addEventListener('change',ev=>{
  const t=ev.target;
- if(t.matches('[data-filter]')){view[t.dataset.filter]=t.value;render();return}
+ if(t.matches('[data-filter]')){if(t.type==='search'&&view[t.dataset.filter]===t.value)return;view[t.dataset.filter]=t.value;render();if(t.dataset.filter==='vendorSort')restoreFocus(t,'vendorSort');return}
  if(t.dataset.action==='seat-change'){const {guest}=findGuest(t.dataset.group,t.dataset.id);if(guest){guest.table=t.value;update();$(`[data-action="seat-change"][data-group="${CSS.escape(t.dataset.group)}"][data-id="${CSS.escape(t.dataset.id)}"]`)?.focus()}return}
  if(t.dataset.action==='rsvp-change'){const {guest}=findGuest(t.dataset.group,t.dataset.id);if(guest){guest.rsvp=t.value;if(t.value==='no')guest.checkedCount=0;update()}return}
  if(t.dataset.action==='svc-qty'){const raw=String(t.value).trim(),n=Number(raw);if(raw!==''&&(!Number.isFinite(n)||n<0)){toast('Số lượng phải là số từ 0 trở lên.',true);render();return}
@@ -1022,7 +1203,7 @@ document.addEventListener('change',ev=>{
  if(t.dataset.action==='rename-group'){const g=findById(state.guestGroups,t.dataset.id);if(g&&t.value.trim()){g.name=t.value.trim();update()}return}
 });
 document.addEventListener('input',ev=>{
- const t=ev.target;if(t.name==='note'&&modal)syncTagButtons();if(t.dataset.filter&&t.type==='search'){const pos=t.selectionStart;view[t.dataset.filter]=t.value;render();restoreFocus(t,t.dataset.filter,pos)}
+ const t=ev.target;if(t.name==='note'&&modal)syncTagButtons();if(modal?.formType==='vendor'&&(t.name==='total'||t.matches?.('[data-item-price]')))updateItemSum();if(t.dataset.filter&&t.type==='search'){const pos=t.selectionStart;view[t.dataset.filter]=t.value;render();restoreFocus(t,t.dataset.filter,pos)}
 });
 document.addEventListener('keydown',ev=>{
  if(ev.key==='Escape'&&modal){closeModal();return}
