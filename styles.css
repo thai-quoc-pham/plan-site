@@ -516,7 +516,7 @@ a { color: var(--blue-ink); }
   .brand-mark { width: 40px; height: 40px; }
   .brand-title { font-size: 17px; }
   .quick-profile .quick-profile-copy { display: none; }
-  .btn.small, .btn.tiny, .icon-btn, .icon-btn.small, .day-chip, .seg button, .field, .search input { min-height: 44px; }
+  .btn, .btn.small, .btn.tiny, .icon-btn, .icon-btn.small, .day-chip, .seg button, .field, .search input { min-height: 44px; }
   .icon-btn, .icon-btn.small { width: 44px; height: 44px; }
   .masthead { padding: 20px 2px 16px; }
   .masthead h1 { font-size: 28px; }
