@@ -134,3 +134,7 @@ Kiểm thử chỉ dùng Sheet giả. Nâng cấp không có bước chuyển đ
 
 1. Mở lại một tab vừa tải chưa quá 30 giây thì không tải lại.
 2. Máy mới mà không tải được Sheet thì báo lỗi, không hiện dữ liệu mẫu.
+
+## Bổ sung 26/12/2026: tải ngầm Lịch trình cho cảnh báo sự kiện
+
+Cảnh báo đếm ngược hiện ở mọi tab. Người dùng chọn cách tải ngầm: tab đang mở tải xong, chờ 1 giây, rồi tải `Lịch trình` và `Checklist` một lần mỗi lần mở web (`loadAlerts()`). Tải lỗi thì báo ở dòng trạng thái và thử lại ở lần mở tab sau. Đã có dữ liệu trên máy thì cảnh báo hiện ngay từ bản đó.

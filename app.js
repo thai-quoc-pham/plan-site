@@ -20,8 +20,6 @@ const budgetMoney=n=>n==null||String(n).trim()===''?'—':currency(n);
 const miniMoney=n=>Math.abs(n)>=1000000000?(num(n)/1000000000).toLocaleString('vi-VN',{maximumFractionDigits:2})+' tỷ':Math.abs(n)>=1000000?(num(n)/1000000).toLocaleString('vi-VN',{maximumFractionDigits:1})+' tr':currency(n);
 const dateVN=d=>{if(!d)return 'Chưa đặt';const t=new Date(d+'T12:00:00');return Number.isNaN(t.getTime())?'Chưa đặt':new Intl.DateTimeFormat('vi-VN',{day:'2-digit',month:'2-digit',year:'numeric'}).format(t)};
 const dayVN=d=>{const t=new Date(d+'T12:00:00');return Number.isNaN(t.getTime())?d:new Intl.DateTimeFormat('vi-VN',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'}).format(t)};
-const WEDDING_PENDING='Đang chọn ngày lành';
-const weddingText=d=>d?dateVN(d):WEDDING_PENDING;
 const dateShort=d=>d?dateVN(d).slice(0,5):'—';
 const today=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`};
 const incDate=(d,n)=>{const t=new Date((d||today())+'T12:00:00');t.setDate(t.getDate()+n);return [t.getFullYear(),String(t.getMonth()+1).padStart(2,'0'),String(t.getDate()).padStart(2,'0')].join('-')};
@@ -236,7 +234,8 @@ const rowsDiffer=other=>{const a=SheetSchema.rowsFor(state),b=SheetSchema.rowsFo
  * mà thao tác của người dùng vừa sinh ra. Hoãn không đổi state và previousRows, nên update() vẫn so với dữ liệu đang hiện. */
 let submitting=0,pendingRemote=null,backedUpOnLoad=false,composing=false,holdUi=null,persistSkipped=false;
 const tabErrors={},pendingTabs=new Map();
-const FRESH_MS=30000;
+const FRESH_MS=30000,ALERTS_DELAY_MS=1000;
+let alertsLoad='';   // tải ngầm Lịch trình cho cảnh báo: '' | 'waiting' | 'loading'
 /* composing: đang ghép chữ (bộ gõ tiếng Việt), dựng lại sẽ làm hỏng chữ đang gõ. holdUi: tiêu điểm ở ô đổi tên nhóm (lưu bằng change khi rời ô)
  * hoặc ô chọn (select) trong trang: dựng lại làm mất change hoặc đóng danh sách; select tự hết hạn sau 10 giây để không hoãn mãi. */
 const uiBusy=()=>!!modal||submitting>0||!!dragging||!!seatDrag||!!svcDrag||composing||(!!holdUi&&holdUi.until>Date.now());
@@ -320,7 +319,7 @@ const onRemote=(next,notices,info)=>{
  if(info?.rejected)backup('Trước khi bỏ thay đổi bị Google Sheets từ chối hoặc không còn dòng cha');
  if(notices.length)toast(notices.join(' '),true);
  // Phản hồi của lần tải tab (đang có request chờ) khác phản hồi sau khi ghi: chỉ lần tải mới lưu bản sao "Trước khi tải từ Sheets".
- const fromLoad=pendingTabs.size>0&&!info?.rejected;
+ const fromLoad=(pendingTabs.size>0||alertsLoad==='loading')&&!info?.rejected;
  if(uiBusy()){deferRemote({remote:true,load:fromLoad||!!pendingRemote?.load},info?.tabs);return}
  applyRemote(next,info?.tabs||[],fromLoad);
 };
@@ -392,8 +391,13 @@ function tabTitle(){return{schedule:'Lịch trình',todo:'To-do',budget:'Ngân s
 function tabDescription(){return{schedule:'Sắp xếp từng mốc thời gian để ngày trọng đại diễn ra thật suôn sẻ.',todo:'Theo dõi tiến độ chuẩn bị, người phụ trách và thời hạn công việc.',budget:'Quản lý dự trù, chi phí thực tế và những khoản tiền đã thanh toán.',guests:'Quản lý nhóm khách, xác nhận tham dự và sắp xếp bàn tiệc.',restaurant:'So sánh nhà hàng tham khảo cho từng bên, chọn dịch vụ và ước tính chi phí tiệc.',services:'So sánh giá các đơn vị cung cấp theo từng dịch vụ, chọn đơn vị dự kiến và xem tổng chi phí.'}[view.tab]}
 /* mobile: thanh đáy hẹp nên tên dài dùng nhãn ngắn (short), aria-label vẫn đủ tên. */
 function nav(mobile=false){return[['schedule','Lịch trình','calendar'],['todo','To-do','listCheck'],['guests','Khách mời','users'],['budget','Ngân sách','wallet'],['restaurant','Nhà hàng','restaurant'],['services','So sánh dịch vụ','compare','Dịch vụ']].map(([key,label,ic,short])=>`<button class="nav-btn ${view.tab===key?'active':''}" data-action="tab" data-key="${key}" aria-current="${view.tab===key?'page':'false'}"${mobile&&short?` aria-label="${label}"`:''}>${ico(ic)} ${mobile&&short?short:label}</button>`).join('')}
+/* Cảnh báo sự kiện ở mọi tab: hiện từ 7 ngày trước đến hết ngày đó, dưới tiêu đề. Máy chưa có dữ liệu Lịch trình thì chưa hiện (loadAlerts tải ngầm). */
+function eventAlerts(){
+ if(tabsMissing('schedule'))return '';
+ const list=DayNames.upcoming(state.schedule,state.meta,today()).map(x=>`<li class="notice ${x.days?'':'is-today'}">${ico(x.days?'clock':'heart')}<span><strong>${e(x.text)}</strong> · ${dayVN(x.date)}</span></li>`).join('');
+ return list&&`<ul class="event-alerts" aria-label="Sự kiện sắp tới">${list}</ul>`;
+}
 function layout(body){
- const days=state.meta.weddingDate?Math.round((new Date(state.meta.weddingDate+'T12:00:00')-new Date(today()+'T12:00:00'))/86400000):NaN;
  const metaReady=cached.has('Cài đặt'),lock=metaReady?'':' disabled';   // chưa tải Cài đặt: không hiện tên mặc định, khóa nút sửa tên và Cài đặt
  const syncError=syncStatusError||syncStatus.startsWith('Không tải được');
  $('#app').innerHTML=`<div class="shell">
@@ -401,8 +405,8 @@ function layout(body){
  <nav class="nav" aria-label="Điều hướng chính">${nav()}</nav>
  <div class="top-actions"><span id="save-status" data-sync-status role="status" aria-atomic="true" class="save-caption ${syncError?'sync-error':''}">${e(syncStatus)}</span>${btn(ico('edit')+`<span class="quick-profile-copy">Sửa tên và ngày cưới</span>`,'wedding-info','btn quick-profile',`aria-label="Sửa tên cô dâu, chú rể và ngày cưới" title="Sửa tên và ngày cưới"${lock}`)}${btn(ico('settings')+'<span class="quick-profile-copy">Cài đặt</span>','settings','btn quick-profile','aria-label="Cài đặt: thông tin, nội dung mẫu, đồng bộ và sao lưu" title="Cài đặt: thông tin, nội dung mẫu, đồng bộ và sao lưu"'+lock)}</div></header>
  <nav class="mobile-nav" aria-label="Điều hướng điện thoại">${nav(true)}</nav>
- <section class="masthead"><div><h1>${tabTitle()}</h1><p>${tabDescription()}</p></div><div class="head-actions">${metaReady?`<span class="date-pill">${ico('calendar')} ${e(weddingText(state.meta.weddingDate))} ${Number.isFinite(days)?`· ${days>=0?`còn ${days} ngày`:`đã qua ${-days} ngày`}`:''}</span>`:''}</div></section><div data-sync-status role="status" aria-atomic="true" class="mobile-sync-status ${syncError?'sync-error':''}">${e(syncStatus)}</div>
- ${body}<footer class="footer">${syncRole==='follower'?'Đang lưu trên trình duyệt · Tab khác gửi thay đổi lên Google Sheets':sheetStore.connected?'Tự đồng bộ Google Sheets theo từng dòng · Dữ liệu máy được lưu để dự phòng':sheetStore.configured()?'Đang lưu trên trình duyệt · Chờ Google Sheets hoạt động trở lại':'Đang lưu trên trình duyệt · Cần triển khai Apps Script để đồng bộ'} · Có thể xuất bản sao lưu JSON</footer></div>`;
+ <section class="masthead"><div><h1>${tabTitle()}</h1><p>${tabDescription()}</p></div></section><div data-sync-status role="status" aria-atomic="true" class="mobile-sync-status ${syncError?'sync-error':''}">${e(syncStatus)}</div>
+ ${eventAlerts()}${body}<footer class="footer">${syncRole==='follower'?'Đang lưu trên trình duyệt · Tab khác gửi thay đổi lên Google Sheets':sheetStore.connected?'Tự đồng bộ Google Sheets theo từng dòng · Dữ liệu máy được lưu để dự phòng':sheetStore.configured()?'Đang lưu trên trình duyệt · Chờ Google Sheets hoạt động trở lại':'Đang lưu trên trình duyệt · Cần triển khai Apps Script để đồng bộ'} · Có thể xuất bản sao lưu JSON</footer></div>`;
 }
 function empty(icon,title,description,action,label){return `<div class="empty">${ico(icon)}<h3>${title}</h3><p>${description}</p>${action?btn(ico('plus')+' '+label,action,'btn soft'):''}</div>`}
 function metric(label,number,sub,ic,tone='info'){return `<div class="metric tone-${tone}"><div class="metric-label">${ico(ic)}${label}</div><div class="metric-value">${number}</div><div class="metric-sub">${sub}</div></div>`}
@@ -424,9 +428,7 @@ function renderSchedule(){
  const hasWeddingEvents=!!state.meta.weddingDate&&all.some(x=>x.date===state.meta.weddingDate);
  const dayNavigation=`<div class="day-nav" style="margin:0;padding:15px 20px 0">${[['all','Tất cả'],...[...dates].sort().map(d=>[d,`${dateShort(d)} · ${labelFor(d)}`])].map(([k,t])=>`<button type="button" class="day-chip ${view.scheduleDate===k?'active':''}" data-action="select-schedule-day" data-date="${e(k)}" aria-pressed="${view.scheduleDate===k}">${e(t)}</button>`).join('')}</div>`;
  const taskCount=all.reduce((n,x)=>n+(x.tasks||[]).length,0),taskDone=all.reduce((n,x)=>n+(x.tasks||[]).filter(y=>y.done).length,0);
- // Cảnh báo sự kiện: hiện từ 7 ngày trước đến hết ngày đó, dưới tiêu đề và trên các thẻ số liệu.
- const alerts=DayNames.upcoming(all,state.meta,today()).map(x=>`<li class="notice ${x.days?'':'is-today'}">${ico(x.days?'clock':'heart')}<span><strong>${e(x.text)}</strong> · ${dayVN(x.date)}</span></li>`).join('');
- return `${alerts?`<ul class="event-alerts" aria-label="Sự kiện sắp tới">${alerts}</ul>`:''}<div class="metrics">${metric('Tổng mốc chương trình',all.length,'trên '+dates.size+' ngày','calendar','info')}${metric('Checklist theo mốc',`${taskDone}/${taskCount}`,'việc tại từng khung giờ','listCheck','progress')}${metric('Sắp diễn ra',upcoming,'mốc chưa hoàn thành','clock','wait')}${metric('Hoàn thành',all.length?Math.round(done/all.length*100)+'%':'0%','đã xong '+done+'/'+all.length+' mốc','checkCircle','good')}</div>
+ return `<div class="metrics">${metric('Tổng mốc chương trình',all.length,'trên '+dates.size+' ngày','calendar','info')}${metric('Checklist theo mốc',`${taskDone}/${taskCount}`,'việc tại từng khung giờ','listCheck','progress')}${metric('Sắp diễn ra',upcoming,'mốc chưa hoàn thành','clock','wait')}${metric('Hoàn thành',all.length?Math.round(done/all.length*100)+'%':'0%','đã xong '+done+'/'+all.length+' mốc','checkCircle','good')}</div>
  <div class="two-col"><div><section class="panel"><div class="panel-head"><div><h2>Lịch trình theo từng ngày</h2><p>Các mốc đã nhập, khung giờ, quy trình và checklist theo từng ngày.</p></div><div class="stack">${DayNames.dates(all).length?btn(ico('edit')+' Sửa tên ngày','day-names','btn small'):''}${btn(ico('plus')+' Thêm mốc','new-schedule','btn primary small')}</div></div>
  ${dayNavigation}
  <div class="panel-toolbar"><label class="search">${ico('search')}<input type="search" aria-label="Tìm sự kiện, địa điểm" placeholder="Tìm sự kiện, địa điểm..." data-filter="scheduleSearch" value="${e(view.scheduleSearch)}"/></label><select class="field xs" aria-label="Lọc theo ngày" data-filter="scheduleDate">${escOpt([...dates].sort().map(v=>[v,dateVN(v)]),view.scheduleDate,'Tất cả các ngày')}</select></div>
@@ -1234,7 +1236,7 @@ function startSheet(){
 function openTabData(tab=view.tab){
  if(syncRole!=='leader'||!sheetStore.configured())return Promise.resolve();
  const names=TabData.tabsFor(tab);
- if(sheetStore.isFresh(names,FRESH_MS)||(sheetStore.legacy&&sheetStore.isLoaded(names)))return Promise.resolve();
+ if(sheetStore.isFresh(names,FRESH_MS)||(sheetStore.legacy&&sheetStore.isLoaded(names))){loadAlerts();return Promise.resolve()}
  const hadError=!!tabErrors[tab];delete tabErrors[tab];
  if(hadError&&view.tab===tab&&tabsMissing(tab))render();
  pendingTabs.set(tab,(pendingTabs.get(tab)||0)+1);
@@ -1244,7 +1246,19 @@ function openTabData(tab=view.tab){
   done();const message=ex?.message||'Không thể tải Google Sheets.';
   tabErrors[tab]=message;setSyncStatus(message,true);
   if(view.tab===tab&&tabsMissing(tab))render();
- }).then(()=>{if(view.tab!==tab&&!pendingTabs.has(view.tab))return openTabData(view.tab)});   // người dùng đã sang tab khác trong lúc chờ
+ }).then(()=>{if(view.tab!==tab&&!pendingTabs.has(view.tab))return openTabData(view.tab);loadAlerts()});   // người dùng đã sang tab khác trong lúc chờ
+}
+/* Cảnh báo sự kiện hiện ở mọi tab nên cần dữ liệu Lịch trình: tab đang mở tải xong rồi mới tải ngầm, một lần mỗi lần mở web (lỗi thì thử lại ở lần
+ * mở tab sau). Chờ một nhịp để người dùng chuyển tab liên tiếp thì tab họ mở được tải trước. */
+function loadAlerts(){
+ const missing=()=>TabData.withFamily(['Lịch trình']).filter(t=>!sheetStore.isLoaded([t]));
+ if(alertsLoad||syncRole!=='leader'||!sheetStore.connected||!missing().length)return;
+ alertsLoad='waiting';
+ setTimeout(()=>{
+  if(pendingTabs.size||syncRole!=='leader'||!missing().length){alertsLoad='';return}   // đang tải tab khác: tải xong sẽ gọi lại
+  alertsLoad='loading';
+  sheetStore.load(missing()).catch(ex=>setSyncStatus(`Chưa cập nhật được Lịch trình cho cảnh báo sự kiện. ${ex?.message||''}`.trim(),true)).finally(()=>{alertsLoad=''});
+ },ALERTS_DELAY_MS);
 }
 async function loadSheet(){
  if(!sheetStore.configured()){setSyncStatus('Chỉ lưu trên máy · Chưa triển khai Apps Script',true);return}

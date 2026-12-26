@@ -25,9 +25,9 @@ const base=extra=>({version:2,meta:{bride:'A',groom:'B',weddingDate:'',venue:'',
 
 // 1) Ngày cưới trống
 let app=boot(base());
-assert.match(app.html(),/Đang chọn ngày lành/);assert.doesNotMatch(app.html(),/còn \d+ ngày|đã qua/);
+assert.match(app.html(),/<h1>Lịch trình/);
 app=boot(base({weddingDate:'2027-03-16'}));
-assert.doesNotMatch(app.html(),/Đang chọn ngày lành/);assert.match(app.html(),/16\/03\/2027/);
+app.click('wedding-info');assert.match(app.modal(),/2027-03-16/);
 
 // 1b) Sửa tên ngày ở tab Lịch trình
 {
@@ -46,7 +46,7 @@ assert.doesNotMatch(app.html(),/Đang chọn ngày lành/);assert.match(app.html
   const again=boot(saved);assert.match(again.html(),/Lễ thành hôn · /);
 }
 
-// 1c) Cảnh báo sự kiện: dưới tiêu đề, trên các thẻ số liệu, chỉ ở tab Lịch trình
+// 1c) Cảnh báo sự kiện: dưới tiêu đề, trên các thẻ số liệu, ở mọi tab
 {
   const day=n=>{const d=new Date();d.setDate(d.getDate()+n);const p=x=>String(x).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`};
   const ev=(id,date)=>({id,date,start:'08:00',end:'',title:'Mốc '+id,kind:'',venue:'',owner:'',status:'planned',notes:'',major:false,tasks:[]});
@@ -55,7 +55,10 @@ assert.doesNotMatch(app.html(),/Đang chọn ngày lành/);assert.match(app.html
   assert.equal((h.match(/<li class="notice/g)||[]).length,2,'mỗi ngày một cảnh báo');
   assert.match(h,/Hôm nay là ngày Sự kiện khác/);assert.match(h,/Còn 3 ngày nữa đến Tiệc &lt;i&gt;/);
   assert.ok(h.indexOf('<h1>Lịch trình')<h.indexOf('event-alerts')&&h.indexOf('event-alerts')<h.indexOf('class="metrics"'));
-  a.click('tab',{key:'todo'});assert.doesNotMatch(a.html(),/event-alerts/);
+  for(const key of ['todo','guests','budget','restaurant','services']){
+    a.click('tab',{key});const t=a.html();assert.equal((t.match(/<li class="notice/g)||[]).length,2,key);
+    assert.ok(t.indexOf('</h1>')<t.indexOf('event-alerts'),key);
+  }
   s.schedule=[ev('3',day(8))];assert.doesNotMatch(boot(s).html(),/event-alerts/,'không có cảnh báo thì không có khung trống');
 }
 
@@ -143,11 +146,11 @@ sortSt.todos=[tk('a','done','2027-01-01'),tk('b','open',''),tk('c','open','2027-
 app=boot(sortSt);app.click('tab',{key:'todo'});
 assert.deepEqual([...app.html().matchAll(/data-action="edit-todo" data-id="([a-z])"/g)].map(m=>m[1]),['f','d','h','e','c','b','g','a']);
 
-// 4c) Thanh tiêu đề chỉ còn ngày cưới: nút thêm đã có trong panel bên dưới ở mọi tab
+// 4c) Thanh tiêu đề không có ngày cưới hay nút: nút thêm đã có trong panel bên dưới ở mọi tab
 for(const [key,action] of [['schedule','new-schedule'],['todo','new-todo'],['budget','new-budget'],['guests','bulk-guests']]){
   app=boot(base({weddingDate:'2027-07-09'}));app.click('tab',{key});h=app.html();
-  const head=h.slice(h.indexOf('class="head-actions"'),h.indexOf('</section>',h.indexOf('class="head-actions"')));
-  assert.match(head,/date-pill/);assert.doesNotMatch(head,/data-action=/,key);
+  const head=h.slice(h.indexOf('class="masthead"'),h.indexOf('</section>',h.indexOf('class="masthead"')));
+  assert.doesNotMatch(head,/date-pill|còn \d+ ngày|09\/07\/2027|data-action=/,key);
   assert.ok(h.includes(`data-action="${action}"`),key+': vẫn còn nút thêm trong panel');
 }
 
@@ -1076,6 +1079,28 @@ const draftOf=(b,d)=>JSON.stringify({base:{restaurants:b[0],restaurantServices:b
     const srv=lazy(full(),{legacy:true});const a=boot(full(),{[VIEW]:'schedule'},{webAppUrl:FAKE,fetch:srv.fetch});await tick();
     for(const v of views){a.click('tab',{key:v});await tick()}
     assert.equal(srv.gets.length,1);assert.deepEqual(JSON.parse(a.store[KEY]).cachedTabs.length,14,'legacy: cả 14 tab');
+  }
+  // Cảnh báo ở tab khác: tab đang mở tải trước, rồi tải ngầm Lịch trình đúng một lần; lỗi thì báo và thử lại ở lần mở tab sau
+  {
+    const now=new Date(),p=n=>String(n).padStart(2,'0'),iso=`${now.getFullYear()}-${p(now.getMonth()+1)}-${p(now.getDate())}`;
+    const near=full();near.schedule[0].date=iso;near.meta['dayName:'+iso]='Lễ vu quy nhà gái';
+    const alarms=a=>{const q=[];a.win.setTimeout=(f,ms)=>{if(ms===1000)q.push(f);return 0};return ()=>q.splice(0).forEach(f=>f())};
+    const srv=lazy(near);srv.hold();const a=boot(null,{[VIEW]:'todo'},{webAppUrl:FAKE,fetch:srv.fetch}),fire=alarms(a);
+    srv.release();await tick();
+    assert.deepEqual(srv.gets.map(sortTabs),[sortTabs(TabData.tabsFor('todo'))]);assert.doesNotMatch(a.html(),/event-alerts/);
+    srv.failGets=1;fire();await tick();
+    assert.match(a.html(),/Đặt nhà hàng/,'tải ngầm lỗi: tab đang mở vẫn dùng được');assert.match(a.win.localStorage.getItem('wedding-planner-sync-status'),/Chưa cập nhật được Lịch trình/);
+    a.click('tab',{key:'budget'});await tick();fire();await tick();
+    assert.deepEqual(sortTabs(srv.gets.at(-1)),sortTabs(['Lịch trình','Checklist']),'chỉ tải phần còn thiếu');
+    assert.match(a.html(),/Hôm nay là ngày Lễ vu quy nhà gái/);assert.match(a.html(),/Khoản chi một/);
+    const n=srv.gets.length;a.click('tab',{key:'services'});await tick();fire();await tick();
+    assert.equal(srv.gets.length,n+1,'chỉ tải tab mới mở, không tải ngầm lần hai');assert.deepEqual(ops(a),[],'tải ngầm không sinh lệnh');
+    // Bản Lịch trình cũ trên máy được lưu thành bản sao trước khi bị thay
+    const old=structuredClone(near);old.schedule[0].title='Tên cũ trên máy';
+    const srv2=lazy(near);srv2.hold();const b=boot(old,{[VIEW]:'todo','wedding-planner-backups-v1':'[]'},{webAppUrl:FAKE,fetch:srv2.fetch}),fire2=alarms(b);
+    assert.match(b.html(),/Hôm nay là ngày Lễ vu quy nhà gái/,'có dữ liệu máy thì hiện ngay');
+    srv2.release();await tick();fire2();await tick();
+    assert.equal(JSON.parse(b.store[KEY]).schedule[0].title,'Lễ vu quy');assert.match(b.store['wedding-planner-backups-v1'],/Tên cũ trên máy/);
   }
   // Form mở trên dữ liệu cũ, Sheet về giữa chừng, người dùng chỉ đổi Ghi chú rồi lưu: lệnh chỉ có Ghi chú; Hạn mới hiện ra sau đó
   {

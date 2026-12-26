@@ -6,9 +6,9 @@ Website tĩnh HTML/CSS/JavaScript chạy trên GitHub Pages. Dữ liệu lịch 
 
 ## Tính năng chính
 
-- **Ngày cưới** có thể để trống; website hiển thị "Đang chọn ngày lành" và ẩn đếm ngược cho tới khi bạn chọn ngày.
+- **Ngày cưới** có thể để trống. Xem và sửa bằng nút bút chì ở góc trên; đầu trang không hiện ngày cưới, việc đếm ngược do cảnh báo sự kiện đảm nhiệm.
 - **Tên ngày:** trong tab Lịch trình, nút **Sửa tên ngày** đổi tên từng ngày (Dạm ngõ, Sự kiện khác, Ngày cưới…). Ngày chưa đặt tên dùng tên tự động; để trống ô tên để trở về tên tự động. Tên gắn với ngày, không đi theo mốc khi bạn dời mốc sang ngày khác.
-- **Cảnh báo sự kiện:** đầu tab Lịch trình (trên các thẻ số liệu) đếm ngược tới từng ngày có mốc, hiện từ khi còn 7 ngày đến hết ngày đó; đúng ngày thì báo “Hôm nay là ngày …” theo tên đã đặt. Mỗi ngày một cảnh báo, không giới hạn số lượng.
+- **Cảnh báo sự kiện:** dưới tiêu đề của mọi tab, đếm ngược tới từng ngày có mốc, hiện từ khi còn 7 ngày đến hết ngày đó; đúng ngày thì báo “Hôm nay là ngày …” theo tên đã đặt. Mỗi ngày một cảnh báo, không giới hạn số lượng.
 - **Ngân sách:** đặt tổng ngân sách mục tiêu (Cài đặt hoặc nút trong tab Ngân sách), thanh mức đã dùng và cảnh báo khi vượt; biểu đồ cơ cấu chi theo danh mục; so sánh dự trù và thực tế; lịch thanh toán (quá hạn, sắp đến hạn trong 14 ngày); bình quân mỗi khách và mỗi mâm; lọc theo trạng thái thanh toán và sắp xếp. "Dự kiến chi" của một khoản là giá thực tế nếu đã chốt, chưa có thì lấy dự trù.
 - **Nhà hàng:** so sánh tối đa 5 nhà hàng tham khảo cho mỗi bên (Nhà trai/Nhà gái), bảng giá dịch vụ dạng thẻ, bấm hoặc kéo thẻ sang "Dịch vụ chốt sử dụng", tự tính giá dự kiến (đơn giá × số lượng theo `/bàn`, `/khách`, `trọn gói`, `/cái`, cộng VAT), chốt 1 nhà hàng mỗi bên (không đổi tab Ngân sách). Mọi thao tác chỉ sửa bản nháp trên máy; bấm **Lưu dịch vụ nhà hàng** mới đưa lên Google Sheets.
 - **So sánh dịch vụ:** so sánh giá các đơn vị cung cấp theo từng dịch vụ (chụp ảnh, trang điểm, hoa cưới…), độc lập với tab Nhà hàng và Ngân sách. Không có bản nháp: mỗi thao tác lưu ngay và tự đồng bộ.
@@ -94,6 +94,8 @@ Nếu chưa dán mã mới, các tab khác vẫn đồng bộ bình thường. T
   - Máy chưa có: hiện khung “Đang tải dữ liệu…”, menu vẫn dùng được. Tải lỗi thì báo lý do kèm nút **Thử lại**; website không hiện danh sách trống hay dữ liệu mẫu thay cho Sheet.
   - Quay lại tab vừa tải chưa quá 30 giây thì không tải lại. Với `Code.gs` cũ, đã tải một lần là đủ mười bốn tab nên chuyển tab không tải lại.
   - Đang mở popup, kéo thả hoặc ghép chữ tiếng Việt thì dữ liệu mới được thay vào sau khi xong. Ô tìm kiếm và ô thêm nhanh giữ nguyên chữ đang gõ.
+
+  Ngoại lệ: cảnh báo sự kiện hiện ở mọi tab nên cần `Lịch trình` (kèm `Checklist`). Tab đang mở tải xong, website mới tải ngầm hai tab này, một lần mỗi lần mở web; trước đó dùng dữ liệu đã có trên máy.
 - **Thao tác cần đủ dữ liệu** tải các tab cần trước khi chạy (tab vừa tải chưa quá 30 giây thì dùng luôn): xuất JSON, khôi phục bản sao, **Thêm dòng thiếu** và khôi phục JSON cần đủ mười bốn tab; thêm nội dung mẫu cần nhóm tab của mục đó. Không tải được (vd. mất mạng) thì khôi phục và thêm mẫu không chạy, website báo lý do. Riêng xuất JSON: nếu máy đã có đủ mười bốn tab thì website hỏi có xuất bản đang có trên máy không.
 - **Google Sheet là dữ liệu gốc.** Website hiển thị đúng dữ liệu vừa tải từ Sheet (cộng các thay đổi còn chờ gửi). Dữ liệu cũ trên máy khác Sheet được lưu thành bản sao trong Cài đặt, **không bao giờ được ghi lên Sheet một cách tự động**. Vì vậy dữ liệu trên máy bị trống hay hỏng cũng không làm trống Sheet.
 - **Mỗi thao tác chỉ đụng đúng dòng đó.** Thêm, sửa, xóa hoặc đánh dấu trên web tạo một lệnh theo ID (`add`, `update`, `delete`), xếp vào hàng đợi trên máy rồi gửi. Apps Script tìm dòng theo cột ID (tab Cài đặt: cột `Khóa`):
