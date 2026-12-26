@@ -544,3 +544,15 @@ test('L19. request khi rảnh chạy ngay; lỗi GET thì reject và không đ�
   await assert.rejects(p,/Failed to fetch/);assert.equal(s.busy,false);
   assert.ok(await s.request(TD.tabsFor('todo')));assert.equal(s.isLoaded(TD.tabsFor('todo')),true);
 });
+
+test('tên ngày: đặt lần đầu được thêm lên Sheet, đổi tiếp là sửa; khóa chỉ có trên máy không che mất lệnh',async()=>{
+  const KEY='dayName:2027-07-03',onSheet=()=>srv.rows['Cài đặt'].filter(r=>r[0]===KEY);
+  const s=await setup();
+  for(const name of ['Tiệc nhà gái','Tiệc báo hỷ','']){
+    const next=JSON.parse(JSON.stringify(local));next.meta[KEY]=name;
+    const ops=schema.diffRows(schema.rowsFor(local),schema.rowsFor(next));local=next;
+    s.enqueue(ops);await s.flush();
+    assert.deepEqual(JSON.parse(JSON.stringify(onSheet())),[[KEY,name]]);assert.equal(local.meta[KEY],name);
+  }
+  assert.deepEqual(JSON.parse(JSON.stringify(notices.filter(([,e])=>e))),[]);
+});

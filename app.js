@@ -8,7 +8,7 @@ const KEY='wedding-planner-local-v1', CURRENT_VERSION=2;
 const Stats=window.WeddingStats,Charts=window.WeddingCharts;
 const $=(s,root=document)=>root.querySelector(s);
 const $$=(s,root=document)=>Array.from(root.querySelectorAll(s));
-const Seat=window.WeddingSeating,Rest=window.WeddingRestaurant,Svc=window.WeddingServices;
+const Seat=window.WeddingSeating,Rest=window.WeddingRestaurant,Svc=window.WeddingServices,DayNames=window.WeddingDayNames;
 const id=()=>('id-'+(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2)));
 const e=v=>String(v==null?'':v).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const val=(v,f='')=>(v==null?f:String(v));
@@ -420,12 +420,12 @@ function renderSchedule(){
  const filtered=all.filter(x=>(view.scheduleDate==='all'||x.date===view.scheduleDate)&&(!q||[x.title,x.venue,x.owner,x.notes,x.kind].some(t=>String(t||'').toLocaleLowerCase('vi').includes(q))));
  const byDate=Object.groupBy?Object.groupBy(filtered,x=>x.date||'Chưa có ngày'):filtered.reduce((m,x)=>((m[x.date||'Chưa có ngày']??=[]).push(x),m),{});
  const ordered=Object.entries(byDate).sort((a,b)=>a[0].localeCompare(b[0]));
- const labelFor=d=>{if(d===state.meta.weddingDate)return 'Ngày cưới';const items=all.filter(x=>x.date===d);return items.some(x=>/dạm ngõ/i.test(x.title))?'Dạm ngõ':items.some(x=>/ăn hỏi/i.test(x.title))?'Ăn hỏi':'Sự kiện khác'};
+ const labelFor=d=>DayNames.label(d,all,state.meta);
  const hasWeddingEvents=!!state.meta.weddingDate&&all.some(x=>x.date===state.meta.weddingDate);
  const dayNavigation=`<div class="day-nav" style="margin:0;padding:15px 20px 0">${[['all','Tất cả'],...[...dates].sort().map(d=>[d,`${dateShort(d)} · ${labelFor(d)}`])].map(([k,t])=>`<button type="button" class="day-chip ${view.scheduleDate===k?'active':''}" data-action="select-schedule-day" data-date="${e(k)}" aria-pressed="${view.scheduleDate===k}">${e(t)}</button>`).join('')}</div>`;
  const taskCount=all.reduce((n,x)=>n+(x.tasks||[]).length,0),taskDone=all.reduce((n,x)=>n+(x.tasks||[]).filter(y=>y.done).length,0);
  return `<div class="metrics">${metric('Tổng mốc chương trình',all.length,'trên '+dates.size+' ngày','calendar','info')}${metric('Checklist theo mốc',`${taskDone}/${taskCount}`,'việc tại từng khung giờ','listCheck','progress')}${metric('Sắp diễn ra',upcoming,'mốc chưa hoàn thành','clock','wait')}${metric('Hoàn thành',all.length?Math.round(done/all.length*100)+'%':'0%','đã xong '+done+'/'+all.length+' mốc','checkCircle','good')}</div>
- <div class="two-col"><div><section class="panel"><div class="panel-head"><div><h2>Lịch trình theo từng ngày</h2><p>Các mốc đã nhập, khung giờ, quy trình và checklist theo từng ngày.</p></div>${btn(ico('plus')+' Thêm mốc','new-schedule','btn primary small')}</div>
+ <div class="two-col"><div><section class="panel"><div class="panel-head"><div><h2>Lịch trình theo từng ngày</h2><p>Các mốc đã nhập, khung giờ, quy trình và checklist theo từng ngày.</p></div><div class="stack">${DayNames.dates(all).length?btn(ico('edit')+' Sửa tên ngày','day-names','btn small'):''}${btn(ico('plus')+' Thêm mốc','new-schedule','btn primary small')}</div></div>
  ${dayNavigation}
  <div class="panel-toolbar"><label class="search">${ico('search')}<input type="search" aria-label="Tìm sự kiện, địa điểm" placeholder="Tìm sự kiện, địa điểm..." data-filter="scheduleSearch" value="${e(view.scheduleSearch)}"/></label><select class="field xs" aria-label="Lọc theo ngày" data-filter="scheduleDate">${escOpt([...dates].sort().map(v=>[v,dateVN(v)]),view.scheduleDate,'Tất cả các ngày')}</select></div>
  ${filtered.length?`<div class="day-list">${ordered.map(([date,items])=>{const list=items.sort((a,b)=>(a.start||'').localeCompare(b.start||'')),nTasks=list.reduce((n,x)=>n+(x.tasks||[]).length,0),doneTasks=list.reduce((n,x)=>n+(x.tasks||[]).filter(t=>t.done).length,0);return `<div class="day-head"><div><div class="day-title">${e(labelFor(date))} · ${date==='Chưa có ngày'?date:dayVN(date)}</div><div class="day-sub">${list.length} mốc giờ · ${list.filter(x=>x.major).length} mốc chính · việc ${doneTasks}/${nTasks}</div></div><span class="status neutral">${list.filter(i=>i.status==='done').length}/${list.length} hoàn thành</span></div>
@@ -644,6 +644,10 @@ function openSchedule(id0){
  inp('title','Tên sự kiện',x.title,'text',{required:true,wide:true,placeholder:'VD: Đón khách tại nhà hàng'})+inp('date','Ngày tổ chức',x.date,'date',{required:true})+sel('kind','Loại sự kiện',x.kind,SCHEDULE_TYPES.map(t=>[t,t]))+inp('start','Bắt đầu',x.start,'time',{required:true})+inp('end','Kết thúc',x.end,'time')+inp('venue','Địa điểm',x.venue,'text',{wide:true,placeholder:'Nhà hàng, địa chỉ hoặc phòng tiệc'})+inp('owner','Người phụ trách',x.owner,'text',{placeholder:'VD: Anh A / MC / Wedding planner'})+sel('status','Trạng thái',x.status,Object.entries(EVENT_STATES))+sel('major','Mốc chính',x.major?'yes':'no',[['no','Không'],['yes','Có']])+txt('notes','Ghi chú / trình tự nghi lễ',x.notes,'VD: 1. MC khai mạc\n2. Trao nhẫn...')+txt('taskLines','Việc cần làm trong mốc (mỗi dòng một việc)',(x.tasks||[]).map(t=>t.title).join('\n'),'VD: Kiểm tra hoa cưới\nĐón ekip makeup',0),
  'schedule',id0||'',true);
 }
+function openDayNames(){
+ const names=DayNames.dates(state.schedule).map(d=>inp('day-'+d,dayVN(d),DayNames.label(d,state.schedule,state.meta),'text',{wide:true,help:`Tên tự động: ${DayNames.auto(d,state.schedule,state.meta)}`}));
+ if(names.length)showModal('Sửa tên ngày','Tên hiện ở tiêu đề từng ngày trong lịch trình. Để trống để dùng lại tên tự động.',names.join(''),'day-names','','','Lưu tên ngày');
+}
 function openTodo(id0){
  const x=findById(state.todos,id0)||{title:'',category:TODO_CATS[0],priority:'normal',due:'',assignee:'',status:'open',notes:''};
  showModal(id0?'Chỉnh sửa công việc':'Thêm công việc','Theo dõi tiến độ, thời hạn và người phụ trách.',
@@ -696,7 +700,7 @@ function discardSection(){
 function restoreBackup(index,at){
  const b=findBackup(index,at);if(!b)return;
  if(!window.confirm(`Khôi phục bản sao lúc ${backupTime(b.at)} (${b.reason})? Các dòng trong bản sao được ghi lên Google Sheets (thêm hoặc sửa); dòng chỉ có trên Sheet được giữ nguyên. Dữ liệu hiện tại cũng được lưu thành một bản sao.`))return;
- backup('Trước khi khôi phục bản sao');state=normalizeState(b.state);view.scheduleDate='all';update(true,{allowDelete:false});closeModal();toast('Đã khôi phục bản sao trên máy.');
+ const before=state.meta;backup('Trước khi khôi phục bản sao');state=normalizeState(b.state);state.meta=DayNames.keep(before,state.meta);view.scheduleDate='all';update(true,{allowDelete:false});closeModal();toast('Đã khôi phục bản sao trên máy.');
 }
 /* Chỉ thêm các dòng có trong bản sao mà web/Sheet chưa có; không sửa, không xóa dòng nào. */
 function addMissingFromBackup(index,at){
@@ -859,6 +863,8 @@ async function submitFormInner(ev){
    state.guestGroups.push({id:id(),name:data.name.trim(),guests:[]});
   }else if(kind==='wedding-info'){
    applyWeddingInfo(data);
+  }else if(kind==='day-names'){
+   state.meta=DayNames.apply(state.meta,state.schedule,Object.fromEntries(Object.entries(data).filter(([k])=>k.startsWith('day-')).map(([k,v])=>[k.slice(4),v])));focusAfter='[data-action="day-names"]';
   }else if(kind==='budget-target'){
    const target=nonneg(data.budgetTarget);state.meta={...state.meta,budgetTarget:target?String(Math.round(target)):''};
   }else if(kind==='settings'){
@@ -868,7 +874,7 @@ async function submitFormInner(ev){
    if(!await requireTabs(ALL_TABS))return;
    const file=data.upload;if(!file)throw Error('Chưa chọn tệp JSON.');const obj=JSON.parse(await file.text());
    if(!window.confirm('Khôi phục sẽ thay dữ liệu trên web bằng tệp JSON và ghi các dòng trong tệp lên Google Sheets (thêm hoặc sửa); dòng chỉ có trên Sheet được giữ nguyên. Tiếp tục?'))return;
-   backup('Trước khi khôi phục JSON');state=normalizeState(obj);toast('Đã khôi phục dữ liệu JSON.');
+   const before=state.meta;backup('Trước khi khôi phục JSON');state=normalizeState(obj);state.meta=DayNames.keep(before,state.meta);toast('Đã khôi phục dữ liệu JSON.');
   }else if(kind==='import-excel'){
    const file=data.upload;if(!file)throw Error('Chưa chọn file.');let rows;
    if(/\.xlsx$/i.test(file.name))rows=await parseXLSX(await file.arrayBuffer());
@@ -1335,6 +1341,7 @@ function handleAction(act,el){
   case 'budget-target':openBudgetTarget();break;
   case 'close-modal':closeModal();break;
   case 'new-schedule':openSchedule();break;
+  case 'day-names':openDayNames();break;
   case 'edit-schedule':openSchedule(targetId);break;
   case 'delete-schedule':if(removePrompt('mốc lịch trình này')){state.schedule=state.schedule.filter(x=>x.id!==targetId);update()}break;
   case 'select-schedule-day':view.scheduleDate=el.dataset.date;render();break;

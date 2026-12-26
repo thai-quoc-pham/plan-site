@@ -11,7 +11,7 @@ function boot(saved,extra={},opts={}){
   const doc={querySelector:s=>els[s]??=mk(),querySelectorAll:()=>[],addEventListener:(t,f)=>{(handlers[t]??=[]).push(f)},createElement:()=>mk(),head:mk(),body:mk(),documentElement:mk()};
   Object.assign(win,{window:win,document:doc,localStorage:ls,location:win.location,history:win.history,console,Intl,Date,JSON,Math,crypto:require('node:crypto').webcrypto,setTimeout:()=>0,clearTimeout(){},Object,Array,String,Number,Map,Set,Error,Promise,URL,Blob:class{},CSS:{escape:s=>s},FormData:opts.FormData||class{},TextEncoder,TextDecoder,navigator:opts.navigator||{},...(opts.fetch?{fetch:opts.fetch}:{}),requestAnimationFrame:f=>f()});
   vm.createContext(win);
-  for(const f of ['sheet-config.js','sheet-schema.js','tab-data.js','sheet-sync.js','stats.js','seating.js','restaurant.js','charts.js','xlsx.js','backups.js','services.js','app.js']){
+  for(const f of ['sheet-config.js','sheet-schema.js','tab-data.js','sheet-sync.js','stats.js','seating.js','restaurant.js','charts.js','xlsx.js','backups.js','services.js','day-names.js','app.js']){
     if(f==='sheet-schema.js'&&opts.webAppUrl!==undefined)win.SHEET_CONFIG.webAppUrl=opts.webAppUrl;
     vm.runInContext(fs.readFileSync(path.join(root,f),'utf8'),win,{filename:f});
   }
@@ -28,6 +28,23 @@ let app=boot(base());
 assert.match(app.html(),/Đang chọn ngày lành/);assert.doesNotMatch(app.html(),/còn \d+ ngày|đã qua/);
 app=boot(base({weddingDate:'2027-03-16'}));
 assert.doesNotMatch(app.html(),/Đang chọn ngày lành/);assert.match(app.html(),/16\/03\/2027/);
+
+// 1b) Sửa tên ngày ở tab Lịch trình
+{
+  const FD=class{constructor(f){this.d=f.__data}entries(){return Object.entries(this.d)}};
+  const s=base({weddingDate:'2027-07-09'}),ev=(id,date,title)=>({id,date,start:'08:00',end:'',title,kind:'',venue:'',owner:'',status:'planned',notes:'',major:false,tasks:[]});
+  const none=boot(s);assert.doesNotMatch(none.html(),/data-action="day-names"/,'chưa có ngày nào thì không hiện nút');
+  s.schedule=[ev('1','2027-03-28','Dạm ngõ'),ev('2','2027-07-03','Ra nhà hàng'),ev('3','2027-07-09','Rước dâu')];
+  const a=boot(s,{},{FormData:FD}),titles=()=>[...a.html().matchAll(/class="day-title">([^·]+) ·/g)].map(m=>m[1]);
+  assert.deepEqual(titles(),['Dạm ngõ','Sự kiện khác','Ngày cưới']);
+  a.click('day-names');assert.equal((a.modal().match(/name="day-\d{4}-\d{2}-\d{2}"/g)||[]).length,3);assert.match(a.modal(),/value="Sự kiện khác"/);
+  a.submit('day-names','',{'day-2027-03-28':'Dạm ngõ','day-2027-07-03':'Tiệc <b>nhà gái</b>','day-2027-07-09':'Lễ thành hôn'});
+  assert.deepEqual(titles(),['Dạm ngõ','Tiệc &lt;b&gt;nhà gái&lt;/b&gt;','Lễ thành hôn']);assert.match(a.html(),/03\/07 · Tiệc &lt;b&gt;/);
+  assert.equal(a.modal(),'','lưu xong thì đóng popup');
+  const saved=JSON.parse(a.store['wedding-planner-local-v1']);
+  assert.deepEqual(Object.keys(saved.meta).filter(k=>k.startsWith('dayName:')),['dayName:2027-07-03','dayName:2027-07-09']);
+  const again=boot(saved);assert.match(again.html(),/Lễ thành hôn · /);
+}
 
 // 2) Ngân sách: trống, rồi có dữ liệu
 app=boot(base());app.click('tab',{key:'budget'});

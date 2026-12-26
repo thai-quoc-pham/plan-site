@@ -474,3 +474,11 @@ test('GET (có hoặc không tabs) trên Sheet đủ tab không gọi setValues,
   const spy=spyBook(()=>{get();getTabs('Công việc,Bàn tiệc,Chi tiết đơn vị')});
   assert.deepEqual(spy.writes,[]);
 });
+
+test('tên ngày (khóa dayName:...) ở tab Cài đặt: thêm, sửa, bỏ tên không cần đổi Code.gs',()=>{
+  seeded();const KEY='dayName:2027-07-03',n=rows('Cài đặt').length;
+  assert.deepEqual(post({ops:[op('add','Cài đặt',KEY,{row:[KEY,'Tiệc nhà gái']})]}).results.map(r=>r.status),['ok']);
+  assert.equal(schema.parse(get().matrices,base).meta[KEY],'Tiệc nhà gái');
+  assert.deepEqual(post({ops:[op('update','Cài đặt',KEY,{fields:{'Giá trị':''}})]}).results.map(r=>r.status),['ok']);
+  assert.equal(schema.parse(get().matrices,base).meta[KEY],'');assert.equal(rows('Cài đặt').length,n+1);
+});

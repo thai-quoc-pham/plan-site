@@ -7,6 +7,7 @@ Website tĩnh HTML/CSS/JavaScript chạy trên GitHub Pages. Dữ liệu lịch 
 ## Tính năng chính
 
 - **Ngày cưới** có thể để trống; website hiển thị "Đang chọn ngày lành" và ẩn đếm ngược cho tới khi bạn chọn ngày.
+- **Tên ngày:** trong tab Lịch trình, nút **Sửa tên ngày** đổi tên từng ngày (Dạm ngõ, Sự kiện khác, Ngày cưới…). Ngày chưa đặt tên dùng tên tự động; để trống ô tên để trở về tên tự động. Tên gắn với ngày, không đi theo mốc khi bạn dời mốc sang ngày khác.
 - **Ngân sách:** đặt tổng ngân sách mục tiêu (Cài đặt hoặc nút trong tab Ngân sách), thanh mức đã dùng và cảnh báo khi vượt; biểu đồ cơ cấu chi theo danh mục; so sánh dự trù và thực tế; lịch thanh toán (quá hạn, sắp đến hạn trong 14 ngày); bình quân mỗi khách và mỗi mâm; lọc theo trạng thái thanh toán và sắp xếp. "Dự kiến chi" của một khoản là giá thực tế nếu đã chốt, chưa có thì lấy dự trù.
 - **Nhà hàng:** so sánh tối đa 5 nhà hàng tham khảo cho mỗi bên (Nhà trai/Nhà gái), bảng giá dịch vụ dạng thẻ, bấm hoặc kéo thẻ sang "Dịch vụ chốt sử dụng", tự tính giá dự kiến (đơn giá × số lượng theo `/bàn`, `/khách`, `trọn gói`, `/cái`, cộng VAT), chốt 1 nhà hàng mỗi bên (không đổi tab Ngân sách). Mọi thao tác chỉ sửa bản nháp trên máy; bấm **Lưu dịch vụ nhà hàng** mới đưa lên Google Sheets.
 - **So sánh dịch vụ:** so sánh giá các đơn vị cung cấp theo từng dịch vụ (chụp ảnh, trang điểm, hoa cưới…), độc lập với tab Nhà hàng và Ngân sách. Không có bản nháp: mỗi thao tác lưu ngay và tự đồng bộ.
@@ -31,6 +32,7 @@ Màu của thẻ số liệu, thẻ thống kê và nhãn trạng thái đi theo
 | `seating.js` | Xếp bàn: mã bàn, nhãn, đếm chỗ và cảnh báo (thuần, có test) |
 | `restaurant.js` | Tab Nhà hàng: tính giá dự kiến, giới hạn 5 nhà hàng mỗi bên, chốt, nháp (thuần, có test) |
 | `services.js` | Tab So sánh dịch vụ: giá đơn vị, chi phí theo dịch vụ, tìm và sắp xếp, kiểm tra link (thuần, có test) |
+| `day-names.js` | Tên ngày ở tab Lịch trình: tên tự động và tên người dùng đặt (thuần, có test) |
 | `charts.js` | Biểu đồ SVG/HTML, không thư viện (thuần, có test) |
 | `xlsx.js` | Xuất/nhập Excel XLSX và CSV (có test) |
 | `sheet-schema.js`, `sheet-sync.js`, `sheet-config.js` | Sơ đồ dữ liệu và đồng bộ Google Sheets |
@@ -40,7 +42,7 @@ Màu của thẻ số liệu, thẻ thống kê và nhãn trạng thái đi theo
 | `tests/` | Kiểm thử Node.js, chạy bằng `npm test` (không cần cài gói) |
 | `docs/project-graph.html` | Graph tra cứu: phụ thuộc giữa tệp, hàm kèm số dòng, luồng đồng bộ, 14 tab dữ liệu, thao tác UI → hàm (mở trực tiếp bằng trình duyệt) |
 
-Mục tiêu ngân sách được lưu trong tab `Cài đặt` của Sheet (khóa `budgetTarget`), không đổi cấu trúc các tab; không cần cập nhật Apps Script cho tính năng này. `.github/workflows/test.yml` tự chạy `npm test` mỗi khi đẩy mã lên GitHub (token đẩy mã cần quyền **Workflows: Read and write** để cập nhật tệp này).
+Mục tiêu ngân sách được lưu trong tab `Cài đặt` của Sheet (khóa `budgetTarget`), không đổi cấu trúc các tab; không cần cập nhật Apps Script cho tính năng này. Tên ngày cũng nằm ở tab `Cài đặt`, mỗi ngày một dòng với khóa `dayName:YYYY-MM-DD`. `.github/workflows/test.yml` tự chạy `npm test` mỗi khi đẩy mã lên GitHub (token đẩy mã cần quyền **Workflows: Read and write** để cập nhật tệp này).
 
 ## Thiết lập một lần bằng tài khoản sở hữu Sheet
 
@@ -48,7 +50,7 @@ Mục tiêu ngân sách được lưu trong tab `Cài đặt` của Sheet (khóa
 2. Trong Apps Script, chọn **Triển khai → Triển khai mới → Ứng dụng web**. Chọn **Thực thi với tư cách: Tôi** và **Ai có quyền truy cập: Bất kỳ ai** (không chọn mục bắt buộc có Tài khoản Google). Nhấn **Triển khai**, cấp quyền cho chính tài khoản sở hữu Sheet nếu Google yêu cầu.
 3. Sao chép **URL ứng dụng web** kết thúc bằng `/exec`. Dán vào `webAppUrl` trong [sheet-config.js](./sheet-config.js). Không dùng URL thử nghiệm kết thúc bằng `/dev`.
 4. Chạy `http://127.0.0.1:5500/` bằng Live Server rồi mở tab ẩn danh. Trang sẽ tự tải dữ liệu của tab đang mở từ Sheet. Thử thêm một công việc và kiểm tra tab `Công việc` trong Sheet. Khi dòng trạng thái báo **Đã đồng bộ Google Sheets**, bản ghi đã được đọc lại và xác nhận. Không cần đăng nhập Google trên website.
-5. Đưa `index.html`, `styles.css`, `app.js`, `stats.js`, `seating.js`, `restaurant.js`, `services.js`, `charts.js`, `xlsx.js`, `backups.js`, `sheet-config.js`, `sheet-schema.js`, `tab-data.js`, `sheet-sync.js` lên cùng một nhánh GitHub. Vào **Settings → Pages → Deploy from a branch**, chọn nhánh chính và thư mục `/ (root)`. Mở URL Pages để thử tiếp. Apps Script không cần thêm GitHub Pages vào OAuth origins.
+5. Đưa `index.html`, `styles.css`, `app.js`, `stats.js`, `seating.js`, `restaurant.js`, `services.js`, `day-names.js`, `charts.js`, `xlsx.js`, `backups.js`, `sheet-config.js`, `sheet-schema.js`, `tab-data.js`, `sheet-sync.js` lên cùng một nhánh GitHub. Vào **Settings → Pages → Deploy from a branch**, chọn nhánh chính và thư mục `/ (root)`. Mở URL Pages để thử tiếp. Apps Script không cần thêm GitHub Pages vào OAuth origins.
 
 Nếu sửa mã Apps Script sau khi triển khai, vào **Triển khai → Quản lý các bản triển khai → Chỉnh sửa → Phiên bản mới → Triển khai** để URL `/exec` dùng mã mới.
 
