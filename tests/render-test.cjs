@@ -46,6 +46,19 @@ assert.doesNotMatch(app.html(),/Đang chọn ngày lành/);assert.match(app.html
   const again=boot(saved);assert.match(again.html(),/Lễ thành hôn · /);
 }
 
+// 1c) Cảnh báo sự kiện: dưới tiêu đề, trên các thẻ số liệu, chỉ ở tab Lịch trình
+{
+  const day=n=>{const d=new Date();d.setDate(d.getDate()+n);const p=x=>String(x).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`};
+  const ev=(id,date)=>({id,date,start:'08:00',end:'',title:'Mốc '+id,kind:'',venue:'',owner:'',status:'planned',notes:'',major:false,tasks:[]});
+  const s=base();s.meta['dayName:'+day(3)]='Tiệc <i>';s.schedule=[ev('0',day(0)),ev('1',day(3)),ev('2',day(3)),ev('3',day(8)),ev('4',day(-1))];
+  const a=boot(s),h=a.html();
+  assert.equal((h.match(/<li class="notice/g)||[]).length,2,'mỗi ngày một cảnh báo');
+  assert.match(h,/Hôm nay là ngày Sự kiện khác/);assert.match(h,/Còn 3 ngày nữa đến Tiệc &lt;i&gt;/);
+  assert.ok(h.indexOf('<h1>Lịch trình')<h.indexOf('event-alerts')&&h.indexOf('event-alerts')<h.indexOf('class="metrics"'));
+  a.click('tab',{key:'todo'});assert.doesNotMatch(a.html(),/event-alerts/);
+  s.schedule=[ev('3',day(8))];assert.doesNotMatch(boot(s).html(),/event-alerts/,'không có cảnh báo thì không có khung trống');
+}
+
 // 2) Ngân sách: trống, rồi có dữ liệu
 app=boot(base());app.click('tab',{key:'budget'});
 assert.match(app.html(),/Chưa đặt tổng ngân sách mục tiêu/);assert.match(app.html(),/Lịch thanh toán/);assert.doesNotMatch(app.html(),/class="donut"/);

@@ -424,7 +424,9 @@ function renderSchedule(){
  const hasWeddingEvents=!!state.meta.weddingDate&&all.some(x=>x.date===state.meta.weddingDate);
  const dayNavigation=`<div class="day-nav" style="margin:0;padding:15px 20px 0">${[['all','Tất cả'],...[...dates].sort().map(d=>[d,`${dateShort(d)} · ${labelFor(d)}`])].map(([k,t])=>`<button type="button" class="day-chip ${view.scheduleDate===k?'active':''}" data-action="select-schedule-day" data-date="${e(k)}" aria-pressed="${view.scheduleDate===k}">${e(t)}</button>`).join('')}</div>`;
  const taskCount=all.reduce((n,x)=>n+(x.tasks||[]).length,0),taskDone=all.reduce((n,x)=>n+(x.tasks||[]).filter(y=>y.done).length,0);
- return `<div class="metrics">${metric('Tổng mốc chương trình',all.length,'trên '+dates.size+' ngày','calendar','info')}${metric('Checklist theo mốc',`${taskDone}/${taskCount}`,'việc tại từng khung giờ','listCheck','progress')}${metric('Sắp diễn ra',upcoming,'mốc chưa hoàn thành','clock','wait')}${metric('Hoàn thành',all.length?Math.round(done/all.length*100)+'%':'0%','đã xong '+done+'/'+all.length+' mốc','checkCircle','good')}</div>
+ // Cảnh báo sự kiện: hiện từ 7 ngày trước đến hết ngày đó, dưới tiêu đề và trên các thẻ số liệu.
+ const alerts=DayNames.upcoming(all,state.meta,today()).map(x=>`<li class="notice ${x.days?'':'is-today'}">${ico(x.days?'clock':'heart')}<span><strong>${e(x.text)}</strong> · ${dayVN(x.date)}</span></li>`).join('');
+ return `${alerts?`<ul class="event-alerts" aria-label="Sự kiện sắp tới">${alerts}</ul>`:''}<div class="metrics">${metric('Tổng mốc chương trình',all.length,'trên '+dates.size+' ngày','calendar','info')}${metric('Checklist theo mốc',`${taskDone}/${taskCount}`,'việc tại từng khung giờ','listCheck','progress')}${metric('Sắp diễn ra',upcoming,'mốc chưa hoàn thành','clock','wait')}${metric('Hoàn thành',all.length?Math.round(done/all.length*100)+'%':'0%','đã xong '+done+'/'+all.length+' mốc','checkCircle','good')}</div>
  <div class="two-col"><div><section class="panel"><div class="panel-head"><div><h2>Lịch trình theo từng ngày</h2><p>Các mốc đã nhập, khung giờ, quy trình và checklist theo từng ngày.</p></div><div class="stack">${DayNames.dates(all).length?btn(ico('edit')+' Sửa tên ngày','day-names','btn small'):''}${btn(ico('plus')+' Thêm mốc','new-schedule','btn primary small')}</div></div>
  ${dayNavigation}
  <div class="panel-toolbar"><label class="search">${ico('search')}<input type="search" aria-label="Tìm sự kiện, địa điểm" placeholder="Tìm sự kiện, địa điểm..." data-filter="scheduleSearch" value="${e(view.scheduleSearch)}"/></label><select class="field xs" aria-label="Lọc theo ngày" data-filter="scheduleDate">${escOpt([...dates].sort().map(v=>[v,dateVN(v)]),view.scheduleDate,'Tất cả các ngày')}</select></div>
@@ -1473,8 +1475,13 @@ window.addEventListener('beforeunload',ev=>{if(restaurantDirty()||syncRole==='le
 window.addEventListener('pagehide',()=>{if(syncRole==='leader')sheetStore.flushOnExit()});
 /* Có mạng lại hoặc quay lại trang: đã tải Sheet thì gửi ngay hàng đợi; lần tải đầu thất bại thì tải lại. */
 const resumeSync=()=>{if(syncRole!=='leader')return;if(sheetStore.connected){sheetStore.retryNow();if(sheetStore.configured()&&!sheetStore.isLoaded(TabData.tabsFor(view.tab)))openTabData(view.tab)}else if(sheetStore.configured())startSheet()};   // tab đang mở chưa tải được trong phiên thì tải lại
+/* Trang mở qua nửa đêm: sang ngày mới thì dựng lại để số ngày còn lại và cảnh báo sự kiện đúng. Đang mở popup hay gõ dở thì đợi lượt sau. */
+let shownDay=today();
+const refreshDay=()=>{if(shownDay!==today()&&!uiBusy()){shownDay=today();renderKeepUi()}};
+const watchDay=()=>{refreshDay();setTimeout(watchDay,60000)};
+setTimeout(watchDay,60000);
 window.addEventListener('online',resumeSync);
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')resumeSync()});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){refreshDay();resumeSync()}});
 const becomeLeader=()=>{
  // Hàng đợi lệnh nằm trong localStorage, dùng chung: tab mới nhận việc đồng bộ gửi tiếp cả lệnh của tab trước và tab phụ.
  const wasFollower=syncRole==='follower';syncRole='leader';sheetStore=makeStore();

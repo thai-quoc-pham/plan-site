@@ -191,6 +191,10 @@ a { color: var(--blue-ink); }
 .notice { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: 14px; background: var(--butter-100); color: var(--butter-ink); font-size: 13px; line-height: 1.55; }
 .notice svg { width: 18px; height: 18px; flex: none; }
 .notice.compact { padding: 9px 12px; }
+.notice.is-today { background: var(--pink-100); color: var(--pink-ink); }
+.event-alerts { display: grid; gap: 8px; margin: 0 0 16px; padding: 0; list-style: none; }
+.event-alerts .notice { font-size: 14px; overflow-wrap: anywhere; }
+.event-alerts .notice span { min-width: 0; }
 .linkish { padding: 0; border: 0; background: transparent; color: var(--blue-ink); font-weight: 800; }
 
 /* ---------- 5. Thẻ, chỉ số, bảng ---------- */
