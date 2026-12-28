@@ -6,12 +6,12 @@ function boot(saved,extra={},opts={}){
   const els={},handlers={},winHandlers={},writes=[];
   const mk=()=>({innerHTML:'',textContent:'',inert:false,dataset:{},style:{},classList:{add(){},remove(){},toggle(){}},addEventListener(){},append(){},remove(){},setAttribute(){},focus(){},closest(){return null},matches(){return false},querySelector(){return null},querySelectorAll(){return[]}});
   const store={...(saved?{'wedding-planner-local-v1':JSON.stringify(saved)}:{}),...extra};
-  const ls={getItem:k=>store[k]??null,setItem:(k,v)=>{writes.push(k);store[k]=v},removeItem:k=>{delete store[k]}};
+  const ls={getItem:k=>store[k]??null,setItem:(k,v)=>{writes.push(k);store[k]=v},removeItem:k=>{delete store[k]},get length(){return Object.keys(store).length},key:i=>Object.keys(store)[i]??null};
   const win={SHEET_CONFIG:{webAppUrl:''},localStorage:ls,addEventListener:(t,f)=>{(winHandlers[t]??=[]).push(f)},location:{hash:'',pathname:'/',search:''},history:{replaceState(){}},confirm:()=>true,prompt:()=>null,scrollTo(){}};
   const doc={querySelector:s=>els[s]??=mk(),querySelectorAll:()=>[],addEventListener:(t,f)=>{(handlers[t]??=[]).push(f)},createElement:()=>mk(),head:mk(),body:mk(),documentElement:mk()};
   Object.assign(win,{window:win,document:doc,localStorage:ls,location:win.location,history:win.history,console,Intl,Date,JSON,Math,crypto:require('node:crypto').webcrypto,setTimeout:()=>0,clearTimeout(){},Object,Array,String,Number,Map,Set,Error,Promise,URL,Blob:class{},CSS:{escape:s=>s},FormData:opts.FormData||class{},TextEncoder,TextDecoder,navigator:opts.navigator||{},...(opts.fetch?{fetch:opts.fetch}:{}),requestAnimationFrame:f=>f()});
   vm.createContext(win);
-  for(const f of ['sheet-config.js','sheet-schema.js','sheet-sync.js','stats.js','seating.js','restaurant.js','charts.js','xlsx.js','backups.js','services.js','app.js']){
+  for(const f of ['sheet-config.js','sheet-schema.js','tab-data.js','sheet-sync.js','stats.js','seating.js','restaurant.js','charts.js','xlsx.js','backups.js','services.js','day-names.js','app.js']){
     if(f==='sheet-schema.js'&&opts.webAppUrl!==undefined)win.SHEET_CONFIG.webAppUrl=opts.webAppUrl;
     vm.runInContext(fs.readFileSync(path.join(root,f),'utf8'),win,{filename:f});
   }
@@ -25,9 +25,42 @@ const base=extra=>({version:2,meta:{bride:'A',groom:'B',weddingDate:'',venue:'',
 
 // 1) Ngày cưới trống
 let app=boot(base());
-assert.match(app.html(),/Đang chọn ngày lành/);assert.doesNotMatch(app.html(),/còn \d+ ngày|đã qua/);
+assert.match(app.html(),/<h1>Lịch trình/);
 app=boot(base({weddingDate:'2027-03-16'}));
-assert.doesNotMatch(app.html(),/Đang chọn ngày lành/);assert.match(app.html(),/16\/03\/2027/);
+app.click('wedding-info');assert.match(app.modal(),/2027-03-16/);
+
+// 1b) Sửa tên ngày ở tab Lịch trình
+{
+  const FD=class{constructor(f){this.d=f.__data}entries(){return Object.entries(this.d)}};
+  const s=base({weddingDate:'2027-07-09'}),ev=(id,date,title)=>({id,date,start:'08:00',end:'',title,kind:'',venue:'',owner:'',status:'planned',notes:'',major:false,tasks:[]});
+  const none=boot(s);assert.doesNotMatch(none.html(),/data-action="day-names"/,'chưa có ngày nào thì không hiện nút');
+  s.schedule=[ev('1','2027-03-28','Dạm ngõ'),ev('2','2027-07-03','Ra nhà hàng'),ev('3','2027-07-09','Rước dâu')];
+  const a=boot(s,{},{FormData:FD}),titles=()=>[...a.html().matchAll(/class="day-title">([^·]+) ·/g)].map(m=>m[1]);
+  assert.deepEqual(titles(),['Dạm ngõ','Sự kiện khác','Ngày cưới']);
+  a.click('day-names');assert.equal((a.modal().match(/name="day-\d{4}-\d{2}-\d{2}"/g)||[]).length,3);assert.match(a.modal(),/value="Sự kiện khác"/);
+  a.submit('day-names','',{'day-2027-03-28':'Dạm ngõ','day-2027-07-03':'Tiệc <b>nhà gái</b>','day-2027-07-09':'Lễ thành hôn'});
+  assert.deepEqual(titles(),['Dạm ngõ','Tiệc &lt;b&gt;nhà gái&lt;/b&gt;','Lễ thành hôn']);assert.match(a.html(),/03\/07 · Tiệc &lt;b&gt;/);
+  assert.equal(a.modal(),'','lưu xong thì đóng popup');
+  const saved=JSON.parse(a.store['wedding-planner-local-v1']);
+  assert.deepEqual(Object.keys(saved.meta).filter(k=>k.startsWith('dayName:')),['dayName:2027-07-03','dayName:2027-07-09']);
+  const again=boot(saved);assert.match(again.html(),/Lễ thành hôn · /);
+}
+
+// 1c) Cảnh báo sự kiện: dưới tiêu đề, trên các thẻ số liệu, ở mọi tab
+{
+  const day=n=>{const d=new Date();d.setDate(d.getDate()+n);const p=x=>String(x).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`};
+  const ev=(id,date)=>({id,date,start:'08:00',end:'',title:'Mốc '+id,kind:'',venue:'',owner:'',status:'planned',notes:'',major:false,tasks:[]});
+  const s=base();s.meta['dayName:'+day(3)]='Tiệc <i>';s.schedule=[ev('0',day(0)),ev('1',day(3)),ev('2',day(3)),ev('3',day(8)),ev('4',day(-1))];
+  const a=boot(s),h=a.html();
+  assert.equal((h.match(/<li class="notice/g)||[]).length,2,'mỗi ngày một cảnh báo');
+  assert.match(h,/Hôm nay là ngày Sự kiện khác/);assert.match(h,/Còn 3 ngày nữa đến Tiệc &lt;i&gt;/);
+  assert.ok(h.indexOf('<h1>Lịch trình')<h.indexOf('event-alerts')&&h.indexOf('event-alerts')<h.indexOf('class="metrics"'));
+  for(const key of ['todo','guests','budget','restaurant','services']){
+    a.click('tab',{key});const t=a.html();assert.equal((t.match(/<li class="notice/g)||[]).length,2,key);
+    assert.ok(t.indexOf('</h1>')<t.indexOf('event-alerts'),key);
+  }
+  s.schedule=[ev('3',day(8))];assert.doesNotMatch(boot(s).html(),/event-alerts/,'không có cảnh báo thì không có khung trống');
+}
 
 // 2) Ngân sách: trống, rồi có dữ liệu
 app=boot(base());app.click('tab',{key:'budget'});
@@ -113,11 +146,11 @@ sortSt.todos=[tk('a','done','2027-01-01'),tk('b','open',''),tk('c','open','2027-
 app=boot(sortSt);app.click('tab',{key:'todo'});
 assert.deepEqual([...app.html().matchAll(/data-action="edit-todo" data-id="([a-z])"/g)].map(m=>m[1]),['f','d','h','e','c','b','g','a']);
 
-// 4c) Thanh tiêu đề chỉ còn ngày cưới: nút thêm đã có trong panel bên dưới ở mọi tab
+// 4c) Thanh tiêu đề không có ngày cưới hay nút: nút thêm đã có trong panel bên dưới ở mọi tab
 for(const [key,action] of [['schedule','new-schedule'],['todo','new-todo'],['budget','new-budget'],['guests','bulk-guests']]){
   app=boot(base({weddingDate:'2027-07-09'}));app.click('tab',{key});h=app.html();
-  const head=h.slice(h.indexOf('class="head-actions"'),h.indexOf('</section>',h.indexOf('class="head-actions"')));
-  assert.match(head,/date-pill/);assert.doesNotMatch(head,/data-action=/,key);
+  const head=h.slice(h.indexOf('class="masthead"'),h.indexOf('</section>',h.indexOf('class="masthead"')));
+  assert.doesNotMatch(head,/date-pill|còn \d+ ngày|09\/07\/2027|data-action=/,key);
   assert.ok(h.includes(`data-action="${action}"`),key+': vẫn còn nút thêm trong panel');
 }
 
@@ -148,7 +181,9 @@ assert.match(app.html(),/nav-btn active" data-action="tab" data-key="schedule"/)
 // 6) Đồng bộ theo lệnh ID: nhiều tab, bản sao trên máy, cảnh báo khi rời trang, máy trống không làm trống Sheet
 const Schema=require('../sheet-schema.js');
 const KEY='wedding-planner-local-v1',OKEY='wedding-planner-sheet-ops-v1',QKEY='wedding-planner-sheet-pending-v1',FAKE='https://script.google.com/macros/s/TEST/exec';
-const ops=app=>JSON.parse(app.store[OKEY]??'[]');
+const INBOX='wedding-planner-sheet-inbox-v1:';
+// Lệnh chờ = hàng đợi + thư của tab không giữ việc đồng bộ
+const ops=app=>[OKEY,...Object.keys(app.store).filter(k=>k.startsWith(INBOX)).sort()].flatMap(k=>JSON.parse(app.store[k]??'[]'));
 const mkTodo=(id,title,status='open')=>({id,title,category:'Khác',priority:'normal',due:'',assignee:'',status,notes:'',origin:''});
 const t9=base();t9.todos=[mkTodo('t9','Việc từ tab khác')];
 const tst2=base();tst2.todos=[mkTodo('t1','Việc một')];
@@ -178,6 +213,11 @@ assert.match(app.html(),/Việc từ tab khác/);
 assert.ok(!app.writes.slice(before).includes(KEY),'nhận state từ tab khác không được ghi lại vào localStorage');
 assert.deepEqual(ops(app),[],'không sinh lệnh từ dữ liệu của tab khác');
 app.store[KEY]=JSON.stringify(base());app.fire('storage',{key:KEY,newValue:app.store[KEY]});assert.deepEqual(ops(app),[]);
+{ // thư của tab khác: tab đồng bộ gộp vào hàng đợi; bị xóa (newValue null) thì không làm gì
+  const a=boot(base(),{},{webAppUrl:''}),key=INBOX+'000000000000001:khac0000:00000001',op={opId:'mail-1',type:'update',tab:'Công việc',id:'t1',fields:{'Công việc':'Từ tab khác'}};
+  a.store[key]=JSON.stringify([op]);a.fire('storage',{key,newValue:a.store[key]});
+  assert.deepEqual(JSON.parse(a.store[OKEY]),[op]);assert.equal(a.store[key],undefined);
+}
 app.fire('storage',{key:'khac',newValue:'{}'});app.fire('storage',{key:KEY,newValue:'không phải JSON'});
 
 // Mỗi thao tác chỉ sinh lệnh cho đúng dòng đó
@@ -201,7 +241,8 @@ assert.doesNotMatch(app.modal(),/reset-data|upload-sheet|Xóa tất cả dữ li
 assert.doesNotMatch(app.modal(),/data-action="discard-pending"/,'không có gì chờ gửi thì không hiện nút xóa');assert.match(app.modal(),/Chưa có bản sao/);
 
 // Nội dung mẫu chỉ nằm trong Cài đặt, không còn ở các tab
-app=boot(base({weddingDate:'2027-03-16'}));
+// (T-04: các nút này chờ tải đủ dữ liệu từ Sheet; ở đây chưa cấu hình Sheet nên chạy ngay)
+app=boot(base({weddingDate:'2027-03-16'}),{},{webAppUrl:''});
 for(const key of ['schedule','todo','guests','budget']){app.click('tab',{key});assert.doesNotMatch(app.html(),/data-action="seed-/,`tab ${key} không còn nút mẫu`)}
 app.click('settings');
 assert.match(app.modal(),/Nội dung mẫu/);
@@ -215,19 +256,19 @@ app.click('seed-budget');assert.equal(JSON.parse(app.store[KEY]).budget.length,n
 const backupState=base({bride:'Cô dâu bản sao'});backupState.todos=[mkTodo('b1','Việc trong bản sao')];
 const backups=JSON.stringify([{at:Date.UTC(2026,11,12,7,32),reason:'Trước khi tải từ Sheets',state:backupState}]);
 const at=String(Date.UTC(2026,11,12,7,32));
-app=boot(tst2,{'wedding-planner-backups-v1':backups});app.click('settings');
+app=boot(tst2,{'wedding-planner-backups-v1':backups},{webAppUrl:''});app.click('settings');
 assert.match(app.modal(),/Bản sao trên máy/);assert.match(app.modal(),/Trước khi tải từ Sheets/);
 assert.match(app.modal(),/data-action="restore-backup" data-id="0"[^>]*aria-label="Khôi phục bản sao lúc [^"]+"/);
 assert.match(app.modal(),/<div class="backup-actions">/);assert.match(app.modal(),/data-action="add-missing-backup" data-id="0"[^>]*aria-label="Thêm lên Sheet các dòng chỉ có trong bản sao lúc [^"]+"/);
 app.click('add-missing-backup',{id:'0',at});
 assert.deepEqual(ops(app).map(o=>o.type+':'+o.id),['add:b1']);
 assert.deepEqual(JSON.parse(app.store[KEY]).todos.map(t=>t.id),['t1','b1']);assert.equal(JSON.parse(app.store[KEY]).meta.bride,'A','không sửa dòng đã có');
-app=boot(tst2,{'wedding-planner-backups-v1':backups});app.click('settings');
+app=boot(tst2,{'wedding-planner-backups-v1':backups},{webAppUrl:''});app.click('settings');
 app.click('restore-backup',{id:'0',at});
 assert.equal(JSON.parse(app.store[KEY]).meta.bride,'Cô dâu bản sao');assert.equal(app.modal(),'');
 assert.ok(ops(app).length&&ops(app).every(o=>o.type!=='delete'),'khôi phục không xóa dòng trên Sheet');
 assert.equal(JSON.parse(app.store['wedding-planner-backups-v1'])[0].reason,'Trước khi khôi phục bản sao','lưu dữ liệu hiện tại trước khi khôi phục');
-app=boot(base(),{'wedding-planner-backups-v1':backups});app.win.confirm=()=>false;app.click('settings');app.click('restore-backup',{id:'0',at});
+app=boot(base(),{'wedding-planner-backups-v1':backups},{webAppUrl:''});app.win.confirm=()=>false;app.click('settings');app.click('restore-backup',{id:'0',at});
 assert.equal(JSON.parse(app.store[KEY]).meta.bride,'A','Hủy thì không khôi phục');assert.deepEqual(ops(app),[]);
 
 // Tab phụ: thao tác vào hàng đợi chung, không tự gửi, không cảnh báo khi đóng
@@ -716,7 +757,7 @@ const draftOf=(b,d)=>JSON.stringify({base:{restaurants:b[0],restaurantServices:b
      app.click('export-tables-csv');assert.match(csv,/Bàn 1,Họ hàng nhà trai,Trần Thị Mai/);assert.match(csv,/Bàn VIP,Bạn bè cô dâu,Đặng Quốc Bảo/);assert.match(csv,/Chưa xếp,Bạn bè cô dâu,Võ Minh Anh/)}
     // Nhập Excel: '01' khi đã có bàn '1' → lưu '1'
     {const s=base();s.tables=[tb('t1','1')];s.guestGroups=[{id:'g1',name:'Họ hàng nhà trai',guests:[]}];
-     const a=boot(s,{},{FormData});a.click('import-excel');
+     const a=boot(s,{},{FormData,webAppUrl:''});a.click('import-excel');   // T-04: nhập Excel chờ tải đủ nhóm Khách mời từ Sheet; ở đây chưa cấu hình Sheet
      a.submit('import-excel','',{upload:{name:'khach.csv',text:async()=>'Họ tên,Bàn\nHoàng Lan,01\nNgô Bình,VIP2\n'},groupId:'g1'});await tick();
      assert.deepEqual(saved(a).guestGroups[0].guests.map(p=>[p.name,p.table]),[['Hoàng Lan','1'],['Ngô Bình','VIP2']])}
     // Cần kiểm tra: dòng vượt sức chứa từ seatingStats (gộp mã theo tableKey, sức chứa riêng)
@@ -868,10 +909,13 @@ const draftOf=(b,d)=>JSON.stringify({base:{restaurants:b[0],restaurantServices:b
     // Thêm đơn vị vào dịch vụ khác với dịch vụ đang xem → hiển thị dịch vụ đó
     a.click('vendor-new');a.submit('vendor','',form({name:'Hoa Y',typeId:'ty2'}),[]);assert.match(a.html(),/data-action="stype-view" data-id="ty2" aria-pressed="true"/);assert.match(vendorSection(a.html()),/Hoa Y/);
 
-    // Dịch vụ bị xóa ở máy khác trong lúc popup mở: không tạo dòng mồ côi, giữ popup
-    a=open();a.click('vendor-new');const ty=sv(a);ty.serviceTypes=ty.serviceTypes.filter(x=>x.id!=='ty3');a.store[KEY]=JSON.stringify(ty);a.fire('storage',{key:KEY,newValue:a.store[KEY]});   // máy khác xóa dịch vụ lúc popup đang mở
-    a.submit('vendor','',form({name:'Mồ côi',typeId:'ty3'}),[]);assert.match(a.toast(),/không còn nữa/);assert.equal(sv(a).vendors.length,5);assert.match(md(a),/editor-form/);assert.deepEqual(op(a),[]);
-    a.click('vendor-edit',{id:'v2'});const vd=sv(a);vd.vendors=vd.vendors.filter(x=>x.id!=='v2');a.store[KEY]=JSON.stringify(vd);a.fire('storage',{key:KEY,newValue:a.store[KEY]});a.submit('vendor','v2',form(),[]);assert.match(a.toast(),/đã bị xóa ở máy khác/);assert.match(md(a),/editor-form/);assert.deepEqual(op(a),[]);
+    // Máy khác sửa lúc popup mở (T-03): dữ liệu đó được hoãn tới khi đóng popup, không thay giữa chừng; form lưu theo dữ liệu đang hiện, rồi mới áp
+    a=open();a.click('vendor-new');const ty=sv(a);ty.serviceTypes=ty.serviceTypes.filter(x=>x.id!=='ty3');a.store[KEY]=JSON.stringify(ty);a.fire('storage',{key:KEY,newValue:a.store[KEY]});
+    assert.match(a.html(),/Xe cưới/,'popup đang mở: chưa thay dữ liệu');assert.match(md(a),/editor-form/);
+    a.submit('vendor','',form({name:'Mồ côi',typeId:'ty3'}),[]);assert.match(a.toast(),/Đã thêm đơn vị/);await tick();
+    assert.doesNotMatch(a.html(),/Xe cưới/,'đóng popup xong mới áp dữ liệu của máy khác');assert.doesNotMatch(a.html(),/Mồ côi/,'không hiện dòng mồ côi');
+    a.click('vendor-edit',{id:'v2'});const vd=sv(a);vd.vendors=vd.vendors.filter(x=>x.id!=='v2');a.store[KEY]=JSON.stringify(vd);a.fire('storage',{key:KEY,newValue:a.store[KEY]});assert.match(md(a),/editor-form/);
+    a.submit('vendor','v2',form(),[]);await tick();assert.doesNotMatch(a.html(),/Studio B|Studio Mới/,'v2 đã bị xóa ở máy khác: sau khi đóng popup không còn hiện');
 
     // Sửa: popup có ID dòng con; không đổi gì thì không sinh lệnh; bỏ nhiều hơn 3 dòng con không bị lưới an toàn chặn
     a=open();a.click('vendor-edit',{id:'v1'});
@@ -944,4 +988,368 @@ const draftOf=(b,d)=>JSON.stringify({base:{restaurants:b[0],restaurantServices:b
     a.win.confirm=()=>true;a.click('stype-delete',{id:sv(a).serviceTypes[0].id});assert.deepEqual(op(a),[],'thêm rồi xóa cả cây khi chưa gửi: không còn lệnh nào');
   }
   console.log('PASS: dựng giao diện ngày cưới trống, ngân sách, khách mời, nút hoàn thành To-do, nhớ tab khi tải lại, nhiều tab, bản sao trên máy, cảnh báo rời trang, đồng bộ theo lệnh ID');
+})().catch(err=>{console.error(err);process.exit(1)});
+
+/* T-03: tải dữ liệu theo từng tab. Sheet giả hiểu `?tabs=`, có cổng giữ GET, có thể lỗi hoặc giả Code.gs cũ (legacy). */
+(async()=>{
+  const TabData=require('../tab-data.js'),sortTabs=l=>[...l].sort();
+  function lazy(sheet,{legacy=false}={}){
+    const srv={rows:Schema.rowsFor(sheet),gets:[],posts:[],gate:null,failGets:0};
+    const matrices=tabs=>{const m=Schema.matrixFor(Schema.stateFromRows(srv.rows,sheet));return !legacy&&tabs?Object.fromEntries(Object.entries(m).filter(([t])=>tabs.includes(t))):m};
+    srv.fetch=async(url,o)=>{
+      if(o.method==='GET'){
+        const q=new URL(url).searchParams.get('tabs'),tabs=q?q.split(','):null;srv.gets.push(tabs);
+        if(srv.gate)await srv.gate.p;
+        if(srv.failGets>0){srv.failGets--;throw new TypeError('Failed to fetch')}
+        return {ok:true,json:async()=>({ok:true,...(!legacy&&tabs?{tabs}:{}),matrices:matrices(tabs)})};
+      }
+      const b=JSON.parse(o.body);srv.posts.push(b);const r=Schema.applyOps(srv.rows,b.ops);srv.rows=r.rows;const tabs=Array.isArray(b.tabs)?b.tabs:null;
+      return {ok:true,json:async()=>({ok:true,results:r.results,...(!legacy&&tabs?{tabs}:{}),matrices:matrices(tabs)})};
+    };
+    srv.hold=()=>{let open;srv.gate={p:new Promise(r=>{open=r})};srv.release=()=>{srv.gate=null;open()}};
+    return srv;
+  }
+  const VIEW='wedding-planner-view-v1',FormData=class{constructor(form){this.form=form}entries(){return Object.entries(this.form.__data)}};
+  const full=()=>{const s=base({weddingDate:'2027-03-16'});
+    s.schedule=[{id:'e1',date:'2027-03-16',start:'08:00',end:'09:00',title:'Lễ vu quy',kind:'Lễ gia tiên',venue:'',owner:'',status:'planned',notes:'',major:false,tasks:[{id:'c1',title:'Mua hoa',done:false}]}];
+    s.todos=[{...mkTodo('t1','Đặt nhà hàng'),due:'2027-01-01'}];s.budget=[{id:'b1',name:'Khoản chi một',category:'Khác',estimate:1000,actual:'',paid:'',vendor:'',due:'',note:''}];
+    s.guestGroups=[{id:'g1',name:'Nhà trai',guests:[gp('p1','Khách một','pending')]}];
+    s.restaurants=[mkRest('r1','trai',{name:'Nhà hàng Hoa'})];s.serviceTypes=[{id:'ty1',name:'Chụp ảnh',note:'',order:1}];return s};
+  const SHOWS={schedule:/Lễ vu quy/,todo:/Đặt nhà hàng/,guests:/Khách một/,budget:/Khoản chi một/,restaurant:/Nhà hàng Hoa/,services:/Chụp ảnh/};
+  const views=Object.keys(SHOWS);
+
+  // Mỗi tab web: mở trang là GET đầu tiên hỏi đúng nhóm tab Sheet; máy trống thì sau đó có dữ liệu thật
+  for(const v of views){
+    const srv=lazy(full());const a=boot(null,{[VIEW]:v},{webAppUrl:FAKE,fetch:srv.fetch});await tick();
+    assert.deepEqual(sortTabs(srv.gets[0]),sortTabs(TabData.tabsFor(v)),v);assert.equal(srv.gets.length,1);
+    assert.match(a.html(),SHOWS[v],`${v}: có dữ liệu sau khi tải`);assert.doesNotMatch(a.html(),/aria-busy/);
+    assert.deepEqual(sortTabs(JSON.parse(a.store[KEY]).cachedTabs),sortTabs(TabData.tabsFor(v)),'cachedTabs nằm cùng JSON với dữ liệu');
+    assert.deepEqual(ops(a),[],'tải không sinh lệnh');
+  }
+  // Có dữ liệu máy: nội dung và nút thao tác có mặt trước khi GET trả lời, không khóa trang
+  {
+    const srv=lazy(full());srv.hold();const a=boot(full(),{[VIEW]:'todo'},{webAppUrl:FAKE,fetch:srv.fetch});
+    assert.match(a.html(),/Đặt nhà hàng/);assert.match(a.html(),/data-action="new-todo"/);assert.match(a.html(),/data-action="complete-todo"/);assert.doesNotMatch(a.html(),/aria-busy/);
+    assert.equal(a.win.document.querySelector('#app').inert,false,'không còn khóa trang');
+    srv.release();await tick();assert.equal(srv.gets.length,1);
+  }
+  // Chưa có dữ liệu máy: khung đang tải, không nút thêm, không dữ liệu mẫu; GET lỗi thì có Thử lại bấm được
+  {
+    const srv=lazy(full());srv.hold();const a=boot(null,{[VIEW]:'schedule'},{webAppUrl:FAKE,fetch:srv.fetch});
+    assert.match(a.html(),/role="status" aria-busy="true"/);assert.doesNotMatch(a.html(),/data-action="new-schedule"/);assert.doesNotMatch(a.html(),/Lễ gia tiên|Lễ vu quy/);
+    assert.match(a.html(),/data-action="tab" data-key="todo"/,'menu vẫn dùng được');
+    const saved=JSON.parse(a.store[KEY]);assert.deepEqual([saved.schedule,saved.todos,saved.guestGroups,saved.cachedTabs],[[],[],[],[]],'không lịch mẫu, không nhóm khách mẫu');
+    assert.match(a.html(),/<button[^>]*data-action="wedding-info"[^>]*disabled/);assert.doesNotMatch(a.html(),/Dâu|Rể/,'chưa tải Cài đặt: ẩn tên mặc định');
+    srv.failGets=1;srv.release();await tick();
+    assert.match(a.html(),/role="alert"/);assert.match(a.html(),/data-action="retry-tab"/);assert.doesNotMatch(a.html(),/Lễ vu quy/);assert.doesNotMatch(a.html(),/data-action="new-schedule"/);
+    a.click('retry-tab');assert.match(a.html(),/aria-busy="true"/,'bấm Thử lại: hiện khung đang tải');await tick();
+    assert.match(a.html(),/Lễ vu quy/);assert.equal(srv.gets.length,2);assert.doesNotMatch(a.html(),/role="alert"/);
+  }
+  // Chưa có dữ liệu mà chưa cấu hình Sheet: dữ liệu mẫu như cũ
+  {const a=boot(null,{},{webAppUrl:''});assert.match(a.html(),/data-action="new-schedule"/);assert.doesNotMatch(a.html(),/aria-busy/);assert.equal(JSON.parse(a.store[KEY]).cachedTabs.length,14)}
+  // Tab chưa tải không sinh lệnh, và các thao tác ghi nhiều tab không chạy
+  {
+    const srv=lazy(full());srv.hold();const a=boot(null,{[VIEW]:'todo'},{webAppUrl:FAKE,fetch:srv.fetch,FormData});runTimers(a);
+    a.submit('todo','',{title:'Thêm khi chưa tải',category:'Khác',priority:'normal',due:'',assignee:'',status:'open',notes:''});   // lưới an toàn: form cũng không sinh lệnh
+    a.click('complete-todo',{id:'t1'});a.click('seed-todo');a.click('seed-budget');
+    assert.deepEqual(ops(a),[],'đang chờ tải: các thao tác ghi nhiều tab chưa chạy, không sinh lệnh');
+    srv.release();await tick(20);assert.ok(ops(a).every(o=>o.type==='add'),'sau khi tải đủ mới chạy (thêm mẫu, không sửa việc chưa có)');
+  }
+  // Dữ liệu localStorage của bản cũ (không có cachedTabs): hiện đủ cả 6 tab, không sinh lệnh
+  {
+    const srv=lazy(full());srv.hold();const a=boot(full(),{},{webAppUrl:FAKE,fetch:srv.fetch});
+    for(const v of views){a.click('tab',{key:v});assert.match(a.html(),SHOWS[v],v);assert.doesNotMatch(a.html(),/aria-busy/)}
+    assert.deepEqual(ops(a),[]);srv.release();await tick();assert.deepEqual(ops(a),[]);
+  }
+  // Chuyển tab: thêm một GET; quay lại trong 30 giây: không thêm
+  {
+    const srv=lazy(full());const a=boot(full(),{[VIEW]:'schedule'},{webAppUrl:FAKE,fetch:srv.fetch});await tick();assert.equal(srv.gets.length,1);
+    a.click('tab',{key:'todo'});await tick();assert.equal(srv.gets.length,2);assert.deepEqual(sortTabs(srv.gets[1]),sortTabs(TabData.tabsFor('todo')));
+    a.click('tab',{key:'schedule'});await tick();a.click('tab',{key:'todo'});await tick();assert.equal(srv.gets.length,2,'tab vừa tải chưa quá 30 giây thì không tải lại');
+  }
+  // Chuyển nhanh khi mạng chậm: dừng đúng ở tab cuối, mỗi lúc một yêu cầu
+  {
+    const srv=lazy(full());srv.hold();const a=boot(full(),{[VIEW]:'schedule'},{webAppUrl:FAKE,fetch:srv.fetch});
+    for(const v of ['todo','guests','budget','restaurant','services'])a.click('tab',{key:v});
+    srv.release();await tick(20);
+    assert.equal(srv.gets.length,2,'GET đầu (tab mở trang) + đúng một GET cho tab cuối');assert.deepEqual(sortTabs(srv.gets[1]),sortTabs(TabData.tabsFor('services')));
+  }
+  // Code.gs cũ: mở trang một GET, chuyển tab không thêm GET
+  {
+    const srv=lazy(full(),{legacy:true});const a=boot(full(),{[VIEW]:'schedule'},{webAppUrl:FAKE,fetch:srv.fetch});await tick();
+    for(const v of views){a.click('tab',{key:v});await tick()}
+    assert.equal(srv.gets.length,1);assert.deepEqual(JSON.parse(a.store[KEY]).cachedTabs.length,14,'legacy: cả 14 tab');
+  }
+  // Cảnh báo ở tab khác: tab đang mở tải trước, rồi tải ngầm Lịch trình đúng một lần; lỗi thì báo và thử lại ở lần mở tab sau
+  {
+    const now=new Date(),p=n=>String(n).padStart(2,'0'),iso=`${now.getFullYear()}-${p(now.getMonth()+1)}-${p(now.getDate())}`;
+    const near=full();near.schedule[0].date=iso;near.meta['dayName:'+iso]='Lễ vu quy nhà gái';
+    const alarms=a=>{const q=[];a.win.setTimeout=(f,ms)=>{if(ms===1000)q.push(f);return 0};return ()=>q.splice(0).forEach(f=>f())};
+    const srv=lazy(near);srv.hold();const a=boot(null,{[VIEW]:'todo'},{webAppUrl:FAKE,fetch:srv.fetch}),fire=alarms(a);
+    srv.release();await tick();
+    assert.deepEqual(srv.gets.map(sortTabs),[sortTabs(TabData.tabsFor('todo'))]);assert.doesNotMatch(a.html(),/event-alerts/);
+    srv.failGets=1;fire();await tick();
+    assert.match(a.html(),/Đặt nhà hàng/,'tải ngầm lỗi: tab đang mở vẫn dùng được');assert.match(a.win.localStorage.getItem('wedding-planner-sync-status'),/Chưa cập nhật được Lịch trình/);
+    a.click('tab',{key:'budget'});await tick();fire();await tick();
+    assert.deepEqual(sortTabs(srv.gets.at(-1)),sortTabs(['Lịch trình','Checklist']),'chỉ tải phần còn thiếu');
+    assert.match(a.html(),/Hôm nay là ngày Lễ vu quy nhà gái/);assert.match(a.html(),/Khoản chi một/);
+    const n=srv.gets.length;a.click('tab',{key:'services'});await tick();fire();await tick();
+    assert.equal(srv.gets.length,n+1,'chỉ tải tab mới mở, không tải ngầm lần hai');assert.deepEqual(ops(a),[],'tải ngầm không sinh lệnh');
+    // Bản Lịch trình cũ trên máy được lưu thành bản sao trước khi bị thay
+    const old=structuredClone(near);old.schedule[0].title='Tên cũ trên máy';
+    const srv2=lazy(near);srv2.hold();const b=boot(old,{[VIEW]:'todo','wedding-planner-backups-v1':'[]'},{webAppUrl:FAKE,fetch:srv2.fetch}),fire2=alarms(b);
+    assert.match(b.html(),/Hôm nay là ngày Lễ vu quy nhà gái/,'có dữ liệu máy thì hiện ngay');
+    srv2.release();await tick();fire2();await tick();
+    assert.equal(JSON.parse(b.store[KEY]).schedule[0].title,'Lễ vu quy');assert.match(b.store['wedding-planner-backups-v1'],/Tên cũ trên máy/);
+  }
+  // Form mở trên dữ liệu cũ, Sheet về giữa chừng, người dùng chỉ đổi Ghi chú rồi lưu: lệnh chỉ có Ghi chú; Hạn mới hiện ra sau đó
+  {
+    const sheet=full(),srv=lazy(sheet);srv.hold();
+    const a=boot(full(),{[VIEW]:'todo'},{webAppUrl:FAKE,fetch:srv.fetch,FormData});runTimers(a);
+    a.click('edit-todo',{id:'t1'});assert.match(a.modal(),/editor-form/);
+    srv.rows['Công việc'][0][4]='2027-02-02';   // người khác sửa Hạn trên Sheet
+    srv.release();await tick();
+    assert.equal(JSON.parse(a.store[KEY]).todos[0].due,'2027-01-01','popup đang mở: chưa thay dữ liệu');
+    a.submit('todo','t1',{title:'Đặt nhà hàng',category:'Khác',priority:'normal',due:'2027-01-01',assignee:'',status:'open',notes:'Ghi chú mới'});
+    await tick(20);
+    assert.equal(srv.posts.length,1);assert.deepEqual(srv.posts[0].ops.map(o=>[o.type,o.id,o.fields]),[['update','t1',{'Ghi chú':'Ghi chú mới'}]],'chỉ ô người dùng sửa');
+    const t=JSON.parse(a.store[KEY]).todos[0];assert.deepEqual([t.due,t.notes],['2027-02-02','Ghi chú mới'],'Hạn mới từ Sheet hiện ra sau khi lưu');
+    assert.equal(srv.rows['Công việc'][0][4],'2027-02-02');
+  }
+  // Đang gõ ở ô thêm nhanh khách thì Sheet về: chữ, tiêu điểm và vị trí con trỏ còn nguyên (dựng lại thay phần tử mới)
+  {
+    const sheet=full();sheet.guestGroups[0].guests.push(gp('p2','Khách từ Sheet','pending'));
+    const srv=lazy(sheet);srv.hold();const a=boot(full(),{[VIEW]:'guests'},{webAppUrl:FAKE,fetch:srv.fetch});
+    const doc=a.win.document,SEL='[data-action="quick-guest"][data-group="g1"]',q0=doc.querySelector;
+    const typing={dataset:{action:'quick-guest',group:'g1'},type:'text',value:'Minh An +2',selectionStart:4,selectionEnd:4};
+    doc.activeElement=typing;let fresh=null;
+    doc.querySelector=s=>s===SEL?(fresh={value:'',focused:0,sel:null,focus(){this.focused++},setSelectionRange(x,y){this.sel=[x,y]}}):q0.call(doc,s);
+    srv.release();await tick();
+    assert.match(a.html(),/Khách từ Sheet/,'dữ liệu mới đã được áp');
+    assert.ok(fresh,'ô được tìm lại sau khi dựng');assert.equal(fresh.value,'Minh An +2');assert.ok(fresh.focused>0);assert.deepEqual(fresh.sel,[4,4]);
+  }
+  // Dữ liệu không đổi thì không dựng lại trang
+  {
+    const srv=lazy(full());srv.hold();const a=boot(full(),{[VIEW]:'todo'},{webAppUrl:FAKE,fetch:srv.fetch});
+    const doc=a.win.document,app=doc.querySelector('#app');let writes=0,html=app.innerHTML;
+    Object.defineProperty(app,'innerHTML',{get:()=>html,set:v=>{html=v;writes++}});
+    srv.release();await tick();assert.equal(writes,0);
+  }
+  // Bản sao "Trước khi tải từ Sheets": chuyển qua nhiều tab có dữ liệu khác Sheet chỉ thêm một bản sao
+  {
+    const sheet=full();sheet.todos[0].title='Việc trên Sheet';sheet.budget[0].name='Chi trên Sheet';sheet.schedule[0].title='Lịch trên Sheet';
+    const srv=lazy(sheet);const a=boot(full(),{[VIEW]:'todo'},{webAppUrl:FAKE,fetch:srv.fetch});await tick();
+    a.click('tab',{key:'budget'});await tick();a.click('tab',{key:'schedule'});await tick();
+    assert.match(a.html(),/Lịch trên Sheet/);
+    const list=JSON.parse(a.store['wedding-planner-backups-v1']||'[]').filter(b=>b.reason==='Trước khi tải từ Sheets');assert.equal(list.length,1);
+  }
+  // Máy mới (cachedTabs rỗng) mà Sheet về: không lưu bản sao (không có gì để mất)
+  {
+    const srv=lazy(full());const a=boot(null,{[VIEW]:'todo'},{webAppUrl:FAKE,fetch:srv.fetch});await tick();
+    assert.deepEqual(JSON.parse(a.store['wedding-planner-backups-v1']||'[]'),[]);
+  }
+  // Dữ liệu tab khác ghi vào lúc đang mở popup: hoãn; lệnh vừa tạo ở tab này vẫn còn sau khi áp (ghép lại hàng đợi chung)
+  {
+    const a=boot(tst2,{[VIEW]:'todo'},{webAppUrl:FAKE,navigator:{locks},FormData});
+    a.click('edit-todo',{id:'t1'});a.store[KEY]=JSON.stringify(t9);a.fire('storage',{key:KEY,newValue:a.store[KEY]});
+    assert.match(a.html(),/Việc một/);assert.doesNotMatch(a.html(),/Việc từ tab khác/);
+    a.submit('todo','t1',{title:'Việc một sửa',category:'Khác',priority:'normal',due:'',assignee:'',status:'open',notes:''});await tick();
+    assert.match(a.html(),/Việc từ tab khác/,'đóng popup xong mới áp dữ liệu tab khác');assert.deepEqual(ops(a).map(o=>[o.type,o.id]),[['update','t1']]);
+  }
+  // ---- Sửa sau review T-03 (Phần A) ----
+  // A1. Tab phụ ghi state thiếu nhóm mà tab chính đã tải: tab chính giữ dữ liệu theo sheetStore, không hiện khung đang tải, và ghi lại KEY cho đủ
+  {
+    const srv=lazy(full());const a=boot(null,{[VIEW]:'todo'},{webAppUrl:FAKE,fetch:srv.fetch});await tick();assert.match(a.html(),/Đặt nhà hàng/);
+    const stale=JSON.parse(a.store[KEY]);stale.todos=[];stale.cachedTabs=['Cài đặt'];   // tab phụ ghi bản thiếu Công việc
+    const w0=a.writes.filter(k=>k===KEY).length;
+    a.store[KEY]=JSON.stringify(stale);a.fire('storage',{key:KEY,newValue:a.store[KEY]});await tick();
+    assert.match(a.html(),/Đặt nhà hàng/);assert.doesNotMatch(a.html(),/aria-busy/,'không kẹt ở khung đang tải');
+    assert.ok(JSON.parse(a.store[KEY]).cachedTabs.includes('Công việc'),'ghi lại để KEY đủ tab');
+    assert.equal(a.writes.filter(k=>k===KEY).length-w0,1,'chỉ ghi một lần, không vòng ghi qua lại');
+    const again=a.store[KEY];a.fire('storage',{key:KEY,newValue:again});await tick();assert.equal(a.writes.filter(k=>k===KEY).length-w0,1,'bản đã đủ thì không ghi nữa');
+  }
+  // A2. Thay đổi lúc đang hoãn storage vẫn vào KEY (một lần sau khi áp)
+  {
+    const a=boot(tst2,{[VIEW]:'todo'},{webAppUrl:FAKE,navigator:{locks},FormData});
+    a.click('edit-todo',{id:'t1'});a.store[KEY]=JSON.stringify({...t9,todos:[mkTodo('t1','Việc một'),...t9.todos]});a.fire('storage',{key:KEY,newValue:a.store[KEY]});
+    a.submit('todo','t1',{title:'Việc một sửa',category:'Khác',priority:'normal',due:'',assignee:'',status:'open',notes:''});await tick();
+    const saved=JSON.parse(a.store[KEY]).todos.map(t=>t.title).sort();
+    assert.deepEqual(saved,['Việc một sửa','Việc từ tab khác'].sort(),'KEY gồm cả dữ liệu tab khác lẫn thay đổi vừa làm');
+  }
+  // A3. Đang ghép chữ (IME): hoãn tới compositionend
+  {
+    const sheet=full();sheet.todos[0].title='Việc mới từ Sheet';const srv=lazy(sheet);srv.hold();
+    const a=boot(full(),{[VIEW]:'todo'},{webAppUrl:FAKE,fetch:srv.fetch});runTimers(a);
+    a.fireDoc('compositionstart');srv.release();await tick();assert.match(a.html(),/Đặt nhà hàng/);assert.doesNotMatch(a.html(),/Việc mới từ Sheet/);
+    a.fireDoc('compositionend');await tick();assert.match(a.html(),/Việc mới từ Sheet/);
+  }
+  // A4. Đang ở ô đổi tên nhóm hoặc select: hoãn; áp sau khi change/focusout đã xử lý
+  {
+    const sheet=full();sheet.guestGroups[0].guests[0].name='Khách đổi trên Sheet';
+    const srv=lazy(sheet);srv.hold();const a=boot(full(),{[VIEW]:'guests'},{webAppUrl:FAKE,fetch:srv.fetch});runTimers(a);
+    const inApp=()=>({});
+    a.fireDoc('focusin',{target:{dataset:{action:'rename-group',group:'g1'},tagName:'INPUT',closest:inApp}});
+    srv.release();await tick();assert.match(a.html(),/Khách một/);assert.doesNotMatch(a.html(),/Khách đổi trên Sheet/,'đang ở ô đổi tên: chưa dựng lại');
+    a.fireDoc('change',{target:{matches:()=>false,dataset:{action:'rename-group',group:'g1'},value:'Tên mới',tagName:'INPUT'}});
+    a.fireDoc('focusout',{target:{dataset:{action:'rename-group'},tagName:'INPUT',closest:inApp}});await tick();
+    assert.match(a.html(),/Khách đổi trên Sheet/,'sau focusout thì áp');
+  }
+  // Trình duyệt thật: update() trong change dựng lại trang, ô đổi tên bị gỡ nên KHÔNG có focusout. Vẫn phải áp, và giữ tên vừa đổi.
+  {
+    const sheet=full();sheet.guestGroups[0].guests[0].name='Khách đổi trên Sheet';
+    const srv=lazy(sheet);srv.hold();const a=boot(full(),{[VIEW]:'guests'},{webAppUrl:FAKE,fetch:srv.fetch});runTimers(a);
+    a.fireDoc('focusin',{target:{dataset:{action:'rename-group',id:'g1'},tagName:'INPUT',closest:()=>({})}});
+    srv.release();await tick();assert.doesNotMatch(a.html(),/Khách đổi trên Sheet/,'đang ở ô đổi tên: chưa dựng lại');
+    a.fireDoc('change',{target:{matches:()=>false,dataset:{action:'rename-group',id:'g1'},value:'Tên nhóm mới',tagName:'INPUT'}});await tick();
+    assert.match(a.html(),/Khách đổi trên Sheet/,'đổi tên xong (change) thì áp dù không có focusout');
+    assert.match(a.html(),/Tên nhóm mới/,'tên vừa đổi còn nguyên');
+  }
+  {
+    const sheet=full();sheet.guestGroups[0].guests[0].name='Khách đổi lần hai';
+    const srv=lazy(sheet);srv.hold();const a=boot(full(),{[VIEW]:'guests'},{webAppUrl:FAKE,fetch:srv.fetch});runTimers(a);
+    const sel={dataset:{filter:'guestStatus'},tagName:'SELECT',closest:()=>({}),matches:q=>q==='[data-filter]',value:'all'};
+    a.fireDoc('focusin',{target:sel});srv.release();await tick();assert.doesNotMatch(a.html(),/Khách đổi lần hai/,'select đang mở: chưa dựng lại');
+    a.fireDoc('change',{target:sel});await tick();assert.match(a.html(),/Khách đổi lần hai/,'chọn xong (change) thì áp dù select còn tiêu điểm');
+  }
+  // A5. Màu lỗi của dòng trạng thái giữ sau khi dựng lại
+  {
+    const srv=lazy(full());srv.failGets=1;const a=boot(full(),{[VIEW]:'todo'},{webAppUrl:FAKE,fetch:srv.fetch});await tick();
+    a.change('todoSearch','x');assert.match(a.html(),/save-caption sync-error/,'render lại vẫn tô đỏ');
+  }
+  // A6. Bỏ thay đổi chưa gửi thuộc tab chưa tải trong phiên: tải lại tab đó, không hiện lại dữ liệu đã bỏ
+  for(const fail of [false,true]){
+    const sheet=full(),srv=lazy(sheet);const mine=full();mine.budget[0].name='Đổi trên máy';
+    const op={opId:'bo1',type:'update',tab:'Ngân sách',id:'b1',fields:{'Khoản chi':'Đổi trên máy'}};
+    srv.failGets=0;const a=boot(mine,{[VIEW]:'todo',[OKEY]:JSON.stringify([op])},{webAppUrl:FAKE,fetch:srv.fetch});
+    srv.hold();await tick();srv.failGets=1;srv.release();await tick(20);   // GET Ngân sách của flush lỗi: tab chưa tải trong phiên
+    if(fail)srv.failGets=2;   // tải lại sau khi bỏ lỗi, rồi mở tab cũng lỗi
+    a.click('settings');a.click('discard-pending');
+    await tick(20);
+    a.click('tab',{key:'budget'});
+    if(fail){await tick(20);assert.match(a.html(),/role="alert"/);assert.doesNotMatch(a.html(),/Đổi trên máy/);a.click('retry-tab');await tick();}
+    assert.match(a.html(),/Khoản chi một/);assert.doesNotMatch(a.html(),/Đổi trên máy/);assert.deepEqual(ops(a),[]);
+  }
+  // ---- T-04: thao tác cần đủ dữ liệu, nhiều tab trình duyệt ----
+  const LOADREQ='wedding-planner-load-request-v1',BKEY='wedding-planner-backups-v1';
+  const settingsOf=a=>{a.click('settings');return a};
+  // Mở trang ở Lịch trình rồi thêm việc mẫu To-do khi Sheet đã có đủ: không sinh lệnh add nào
+  {
+    const un=boot(base(),{},{webAppUrl:''});un.click('settings');un.click('seed-todo');
+    const templates=JSON.parse(un.store[KEY]).todos;assert.equal(templates.length,12);
+    const sheet=full();sheet.todos=templates;const mine=full();mine.todos=[];
+    const srv=lazy(sheet);const a=boot(mine,{[VIEW]:'schedule'},{webAppUrl:FAKE,fetch:srv.fetch});await tick();
+    settingsOf(a);a.click('seed-todo');await tick(20);
+    assert.deepEqual(ops(a).filter(o=>o.type==='add'),[],'tab To-do được tải trước nên không thêm trùng');assert.match(a.toast(),/đã có đủ/);
+  }
+  // Xuất JSON khi mới mở một tab: tệp có dữ liệu cả 14 tab
+  {
+    const srv=lazy(full());const a=boot(null,{[VIEW]:'todo'},{webAppUrl:FAKE,fetch:srv.fetch});runTimers(a);await tick();
+    let json='';a.win.Blob=class{constructor(p){json=p.join('')}};a.win.URL={createObjectURL:()=>'blob:x',revokeObjectURL(){}};a.win.document.createElement=()=>({click(){},remove(){}});
+    settingsOf(a);a.click('export-json');await tick(20);
+    const out=JSON.parse(json);
+    assert.equal(out.schedule[0].title,'Lễ vu quy');assert.equal(out.budget[0].name,'Khoản chi một');assert.equal(out.guestGroups[0].guests[0].name,'Khách một');assert.equal(out.restaurants[0].name,'Nhà hàng Hoa');assert.equal(out.serviceTypes[0].name,'Chụp ảnh');
+    assert.ok(!('cachedTabs' in out),'bản xuất không có cachedTabs');
+    assert.deepEqual(ops(a),[]);
+  }
+  // Xuất JSON không tải được: đủ 14 tab trên máy thì hỏi xác nhận; thiếu thì báo tên tab thiếu
+  {
+    const srv=lazy(full());const a=boot(full(),{[VIEW]:'todo'},{webAppUrl:FAKE,fetch:srv.fetch});await tick();srv.failGets=9;
+    let json='',asked=0;a.win.Blob=class{constructor(p){json=p.join('')}};a.win.URL={createObjectURL:()=>'blob:x',revokeObjectURL(){}};a.win.document.createElement=()=>({click(){},remove(){}});
+    a.win.confirm=m=>{asked++;assert.match(m,/Xuất bản đang có trên máy/);return true};
+    settingsOf(a);a.click('export-json');await tick(20);assert.equal(asked,1);assert.ok(json.includes('Lễ vu quy'));
+    const b=boot(null,{[VIEW]:'todo'},{webAppUrl:FAKE,fetch:srv.fetch});await tick();settingsOf(b);b.click('export-json');await tick(20);
+    assert.match(b.toast(),/Không xuất được: chưa có dữ liệu của tab .*Ngân sách/);
+  }
+  // Khôi phục bản sao thiếu Ngân sách: không có lệnh nào ở tab Ngân sách
+  {
+    const mine=full();mine.budget=[];const srv=lazy(full());
+    const bk=JSON.stringify([{at:Date.UTC(2026,11,12,7,32),reason:'Bản sao cũ',state:mine}]);
+    const a=boot(mine,{[VIEW]:'schedule',[BKEY]:bk},{webAppUrl:FAKE,fetch:srv.fetch});runTimers(a);await tick();
+    settingsOf(a);a.click('restore-backup',{id:'0',at:String(Date.UTC(2026,11,12,7,32))});await tick(20);
+    assert.ok(srv.gets.length>=2,'đã tải đủ trước khi khôi phục');assert.ok(!ops(a).some(o=>o.tab==='Ngân sách'));assert.ok(ops(a).every(o=>o.type!=='delete'));
+  }
+  // Tải đủ 14 tab bị lỗi: khôi phục, nhập JSON, thêm mẫu không chạy, không sinh lệnh
+  {
+    const srv=lazy(full());srv.failGets=99;const mine=full();
+    const bk=JSON.stringify([{at:Date.UTC(2026,11,12,7,32),reason:'Bản sao cũ',state:{...mine,todos:[mkTodo('zz','Từ bản sao')]}}]);
+    const a=boot(mine,{[VIEW]:'schedule',[BKEY]:bk},{webAppUrl:FAKE,fetch:srv.fetch,FormData});await tick();
+    settingsOf(a);let asked=0;a.win.confirm=()=>{asked++;return true};
+    a.click('restore-backup',{id:'0',at:String(Date.UTC(2026,11,12,7,32))});await tick(20);assert.match(a.toast(),/Không tải được dữ liệu/);
+    a.click('seed-todo');await tick(20);assert.match(a.toast(),/Không tải được dữ liệu/);
+    a.click('import-json');a.submit('import-json','',{upload:{text:async()=>JSON.stringify({...mine,todos:[mkTodo('yy','Từ JSON')]})}});await tick(20);
+    assert.deepEqual(ops(a),[]);assert.equal(asked,0,'không hỏi xác nhận vì không chạy');
+    assert.deepEqual(JSON.parse(a.store[KEY]).todos.map(t=>t.id),['t1']);
+  }
+  // Form Cài đặt đang mở, thao tác trong popup tải bản mới: ô chưa sửa theo bản mới, ô đã sửa giữ nguyên; Lưu không ghi đè tên người khác vừa đổi
+  {
+    const other=full();other.meta.bride='Tên mới trên Sheet';const srv=lazy(other);srv.hold();   // form mở trên dữ liệu máy, trước khi Sheet trả lời
+    const a=boot(full(),{[VIEW]:'schedule'},{webAppUrl:FAKE,fetch:srv.fetch,FormData});await tick();
+    a.win.Blob=class{};a.win.URL={createObjectURL:()=>'blob:x',revokeObjectURL(){}};a.win.document.createElement=()=>({click(){},remove(){}});
+    a.click('settings');const keys=['groom','bride','weddingDate','tableSize','budgetTarget','venue'];
+    const els=Object.fromEntries(keys.map(k=>[k,a.win.document.querySelector(`#editor-form [name="${k}"]`)]));
+    for(const k of keys)els[k].value=String(full().meta[k]??'');els.venue.value='Địa điểm đang gõ';
+    a.click('export-json');srv.release();await tick(20);
+    assert.equal(els.bride.value,'Tên mới trên Sheet');assert.equal(els.venue.value,'Địa điểm đang gõ');
+    a.submit('settings','',Object.fromEntries(keys.map(k=>[k,els[k].value])));await tick();
+    assert.deepEqual(ops(a).map(o=>[o.type,o.tab,o.id]),[['update','Cài đặt','venue']]);
+  }
+  // Bấm hai lần khi đang tải: chạy một lần. Đóng popup giữa chừng: vẫn hỏi xác nhận như cũ, không lỗi
+  {
+    const mine=full(),srv=lazy(full());const at=String(Date.UTC(2026,11,12,7,32));
+    const bk=JSON.stringify([{at:Date.UTC(2026,11,12,7,32),reason:'Bản sao cũ',state:{...mine,meta:{...mine.meta,bride:'Cô dâu bản sao'}}}]);
+    const a=boot(mine,{[VIEW]:'schedule',[BKEY]:bk},{webAppUrl:FAKE,fetch:srv.fetch});runTimers(a);await tick();
+    let asked=0;a.win.confirm=()=>{asked++;return true};srv.hold();const n0=srv.gets.length;
+    settingsOf(a);a.click('restore-backup',{id:'0',at});a.click('restore-backup',{id:'0',at});a.click('close-modal');
+    srv.release();await tick(20);
+    assert.equal(srv.gets.length,n0+1,'bấm hai lần chỉ tải một lần');    assert.equal(asked,1,'một lần xác nhận dù bấm hai lần và đã đóng popup');assert.equal(JSON.parse(a.store[KEY]).meta.bride,'Cô dâu bản sao');
+  }
+  // Code.gs cũ (legacy) và webAppUrl trống: thao tác chạy như trước, không GET thừa
+  {
+    const srv=lazy(full(),{legacy:true});const a=boot(full(),{[VIEW]:'schedule'},{webAppUrl:FAKE,fetch:srv.fetch});runTimers(a);await tick();
+    settingsOf(a);a.click('seed-schedule');await tick(20);assert.equal(srv.gets.length,1,'legacy: không GET thêm');
+    const b=boot(full(),{[VIEW]:'schedule'},{webAppUrl:''});settingsOf(b);b.click('seed-todo');assert.match(b.toast(),/Đã thêm|đã có đủ/,'chưa cấu hình: chạy ngay, đồng bộ');
+  }
+  // Tải từ Sheets (đủ 14 tab) đưa mọi tab vào cached
+  {
+    const srv=lazy(full());const a=boot(null,{[VIEW]:'todo'},{webAppUrl:FAKE,fetch:srv.fetch});await tick();assert.equal(JSON.parse(a.store[KEY]).cachedTabs.length,2);
+    settingsOf(a);a.click('reload-sheet');await tick(20);assert.equal(JSON.parse(a.store[KEY]).cachedTabs.length,14);assert.equal(srv.gets.at(-1),null,'tải đủ: GET không kèm tabs');
+  }
+  // Bản sao ghi rõ tab chưa có: ví dụ "(chưa gồm: ...)"
+  {
+    const sheet=full();sheet.todos[0].title='Khác Sheet';const srv=lazy(sheet);
+    const mine=full();const a=boot(mine,{[VIEW]:'todo',[BKEY]:'[]'},{webAppUrl:FAKE,fetch:srv.fetch});
+    a.store[KEY]=JSON.stringify({...mine,cachedTabs:['Cài đặt','Công việc']});   // máy chỉ có 2 tab đã tải
+    const b=boot(null,{[VIEW]:'todo',[KEY]:a.store[KEY]},{webAppUrl:FAKE,fetch:srv.fetch});await tick();
+    const reasons=JSON.parse(b.store[BKEY]||'[]').map(x=>x.reason);assert.equal(reasons.length,1);assert.match(reasons[0],/^Trước khi tải từ Sheets \(chưa gồm: .*Ngân sách/);
+  }
+  // resumeSync: tab đang mở chưa tải được trong phiên thì tải lại
+  {
+    const srv=lazy(full());const a=boot(full(),{[VIEW]:'schedule'},{webAppUrl:FAKE,fetch:srv.fetch});runTimers(a);await tick();
+    srv.failGets=1;a.click('tab',{key:'todo'});await tick();const n=srv.gets.length;
+    a.fire('online');await tick(20);assert.equal(srv.gets.length,n+1,'tải lại tab To-do');assert.deepEqual(sortTabs(srv.gets.at(-1)),sortTabs(TabData.tabsFor('todo')));
+  }
+  // Tab phụ mở Nhà hàng khi tab chính chưa tải: tab chính gửi một GET, tab phụ hiện dữ liệu
+  {
+    const srv=lazy(full());const A=boot(null,{[VIEW]:'todo'},{webAppUrl:FAKE,fetch:srv.fetch});runTimers(A);await tick();
+    const B=boot(null,{[VIEW]:'restaurant'},{webAppUrl:FAKE,navigator:{locks}});
+    assert.match(B.html(),/aria-busy="true"/);assert.ok(B.store[LOADREQ],'tab phụ ghi yêu cầu tải');
+    assert.deepEqual(sortTabs(JSON.parse(B.store[LOADREQ]).tabs),sortTabs(TabData.tabsFor('restaurant')));
+    const n=srv.gets.length;A.store[LOADREQ]=B.store[LOADREQ];A.fire('storage',{key:LOADREQ,newValue:A.store[LOADREQ]});
+    A.fire('storage',{key:LOADREQ,newValue:A.store[LOADREQ]});   // yêu cầu trùng được gộp
+    await tick(20);assert.equal(srv.gets.length,n+1,'một GET duy nhất');assert.deepEqual(sortTabs(srv.gets.at(-1)),sortTabs(TabData.tabsFor('restaurant')));
+    B.store[KEY]=A.store[KEY];B.fire('storage',{key:KEY,newValue:B.store[KEY]});
+    assert.match(B.html(),/Nhà hàng Hoa/);assert.doesNotMatch(B.html(),/aria-busy/);
+    // đã tải rồi thì tab chính chỉ ghi lại KEY, không GET thêm
+    const m=srv.gets.length;A.fire('storage',{key:LOADREQ,newValue:JSON.stringify({tabs:TabData.tabsFor('restaurant'),at:Date.now()+1})});await tick();assert.equal(srv.gets.length,m);
+  }
+  // Yêu cầu của tab phụ không thay mất yêu cầu tab đang mở của tab chính
+  {
+    const srv=lazy(full());srv.hold();const A=boot(null,{[VIEW]:'todo'},{webAppUrl:FAKE,fetch:srv.fetch});runTimers(A);
+    A.fire('storage',{key:LOADREQ,newValue:JSON.stringify({tabs:TabData.tabsFor('budget'),at:1})});
+    srv.release();await tick(20);
+    assert.ok(srv.gets.some(g=>sortTabs(g).join()===sortTabs(TabData.tabsFor('todo')).join()),'GET của tab đang mở vẫn chạy');
+    assert.ok(srv.gets.some(g=>sortTabs(g).join()===sortTabs(TabData.tabsFor('budget')).join()),'GET theo yêu cầu tab phụ cũng chạy');
+    assert.match(A.html(),/Đặt nhà hàng/);
+  }
+  console.log('PASS: tải theo từng tab (GET đúng nhóm, khung đang tải, hoãn khi popup, bản sao một lần, Code.gs cũ)');
 })().catch(err=>{console.error(err);process.exit(1)});

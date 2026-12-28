@@ -27,6 +27,8 @@
   // Tab con → tab cha (cột 1 của tab con là ID dòng ở tab cha). Có thể nhiều cấp: Chi tiết đơn vị → Đơn vị cung cấp → Loại dịch vụ.
   const parents = {'Checklist': 'Lịch trình', 'Khách mời': 'Nhóm khách', 'Dịch vụ nhà hàng': 'Nhà hàng', 'Đơn vị cung cấp': 'Loại dịch vụ', 'Chi tiết đơn vị': 'Đơn vị cung cấp'};
   const columns = Object.fromEntries(names.map(name => [name, ['STT', ...dataColumns[name]]]));
+  // Tên ngày do người dùng đặt (tab Lịch trình): mỗi ngày một dòng ở tab Cài đặt, khóa dayName:YYYY-MM-DD.
+  const isDayNameKey = key => /^dayName:\d{4}-\d{2}-\d{2}$/.test(key);
   const str = value => value == null ? '' : String(value);
   // Ô ngày do Google Sheets tự đổi kiểu có thể về dạng ISO ('2027-03-15T17:00:00.000Z'); đưa về YYYY-MM-DD theo giờ máy.
   const day = value => {
@@ -82,8 +84,9 @@
         return false;
       });
     };
-    const meta = {...fallback.meta};
-    for (const [key, value] of body('Cài đặt')) if (Object.hasOwn(meta, key)) meta[key] = key === 'tableSize' ? Math.max(1, Math.floor(number(value) || 10)) : key === 'weddingDate' ? day(value) : str(value);
+    // Khóa dayName chỉ lấy từ Sheet, không lấy từ dữ liệu máy: khóa chỉ có trên máy phải sinh lệnh thêm, không phải lệnh sửa (Sheet trả missing).
+    const meta = Object.fromEntries(Object.entries(fallback.meta).filter(([key]) => !isDayNameKey(key)));
+    for (const [key, value] of body('Cài đặt')) if (Object.hasOwn(meta, key) || isDayNameKey(str(key))) meta[key] = key === 'tableSize' ? Math.max(1, Math.floor(number(value) || 10)) : key === 'weddingDate' ? day(value) : str(value);
     const schedule = body('Lịch trình').map(r => ({id:str(r[0]), date:day(r[1]), start:str(r[2]), end:str(r[3]), title:str(r[4]), kind:str(r[5]), venue:str(r[6]), owner:str(r[7]), status:str(r[8]) || 'planned', notes:str(r[9]), major:bool(r[10]), tasks:[]}));
     const events = new Map(schedule.map(x => [x.id, x]));
     for (const r of body('Checklist')) { const event = events.get(str(r[1])); if (!event) throw Error(`Checklist có ID sự kiện không tồn tại: ${str(r[1])}`); event.tasks.push({id:str(r[0]), title:str(r[2]), done:bool(r[3])}); }
@@ -221,5 +224,5 @@
     return {rows: out, results};
   }
   const stateFromRows = (rows, fallback) => parse(Object.fromEntries(names.map(tab => [tab, [columns[tab], ...rows[tab].map((row, index) => [index + 1, ...row])]])), fallback);
-  return {rating, columns, dataColumns, names, optionalTabs, parents, rowsFor, matrixFor, parse, diffRows, compactOps, applyOps, stateFromRows};
+  return {rating, isDayNameKey, columns, dataColumns, names, optionalTabs, parents, rowsFor, matrixFor, parse, diffRows, compactOps, applyOps, stateFromRows};
 });

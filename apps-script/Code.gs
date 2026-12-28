@@ -82,24 +82,36 @@ function dataRows_(matrix) {
   return matrix.slice(1).map(row => matrix[0][0] === 'STT' ? row.slice(1) : row);
 }
 
-  // Đọc mười bốn tab, không khóa: người gọi tự giữ khóa.
-  function read_(book) {
+  // Đọc các tab trong `names` (không truyền thì đọc cả mười bốn tab), không khóa: người gọi tự giữ khóa.
+  function read_(book, names) {
     const matrices = {};
-    NAMES.forEach(name => { const matrix = matrix_(book, name); if (matrix) matrices[name] = matrix; });
+    (names || NAMES).forEach(name => { const matrix = matrix_(book, name); if (matrix) matrices[name] = matrix; });
     return matrices;
   }
 
-  function snapshot_() {
+  // Danh sách tab được hỏi: chuỗi cách nhau dấu phẩy hoặc mảng. Trả mảng tên hợp lệ, không trùng, theo thứ tự NAMES
+  // (tên lạ bị bỏ qua). Trả null (đọc tất cả) khi không hỏi, chuỗi rỗng hoặc kiểu sai; mảng rỗng trả [].
+  function requestedTabs_(value) {
+    let list;
+    if (typeof value === 'string') { if (!value.trim()) return null; list = value.split(','); }
+    else if (Array.isArray(value)) list = value;
+    else return null;
+    const wanted = new Set(list.filter(name => typeof name === 'string').map(name => name.trim()));
+    return NAMES.filter(name => wanted.has(name));
+  }
+
+  function snapshot_(tabs) {
     const lock = LockService.getScriptLock();
     if (!lock.tryLock(30000)) throw new Error('Sheet đang được cập nhật, vui lòng thử lại.');
     try {
-      return {ok:true, matrices:read_(SpreadsheetApp.openById(SPREADSHEET_ID))};
+      const names = requestedTabs_(tabs), matrices = read_(SpreadsheetApp.openById(SPREADSHEET_ID), names);
+      return names ? {ok:true, tabs:names, matrices} : {ok:true, matrices};
     } finally { lock.releaseLock(); }
   }
 
   function doGet(e) {
     const callback = String((e && e.parameter && e.parameter.callback) || '');
-    try { return output_(snapshot_(), callback); }
+    try { return output_(snapshot_(e && e.parameter && e.parameter.tabs), callback); }
     catch (error) { return output_({ok:false,error:String(error.message || error)}, callback); }
   }
 
@@ -293,7 +305,8 @@ function dataRows_(matrix) {
         : {opId:op.opId, status:apply_(book, tabs, op)});
       SpreadsheetApp.flush();
       cache.putAll(Object.fromEntries(ops.map(op => ['op:' + op.opId, '1'])), OP_TTL);
-      return output_({ok:true, results, matrices:read_(book)});
+      const names = requestedTabs_(request.tabs), matrices = read_(book, names);   // tabs sai kiểu: coi như không truyền
+      return output_(names ? {ok:true, results, tabs:names, matrices} : {ok:true, results, matrices});
     } catch (error) {
       console.error(error);
       return output_({ok:false,error:String(error.message || error)});
